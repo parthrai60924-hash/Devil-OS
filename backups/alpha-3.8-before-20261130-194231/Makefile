@@ -1,0 +1,67 @@
+
+CC = /opt/local/bin/clang-mp-20
+LD = /opt/local/libexec/llvm-20/bin/ld.lld
+READELF = /opt/local/libexec/llvm-20/bin/llvm-readelf
+
+CFLAGS = --target=x86_64-unknown-none-elf \
+         -std=gnu11 -O2 -Wall -Wextra \
+         -ffreestanding -fno-stack-protector \
+         -fno-pic -fno-pie -fno-builtin \
+         -fno-asynchronous-unwind-tables -fno-unwind-tables \
+         -m64 -mno-red-zone -mcmodel=kernel \
+         -mno-sse -mno-sse2 -mno-mmx -mno-avx \
+         -fno-vectorize -fno-slp-vectorize \
+         -Iinclude -Ikernel
+
+ASFLAGS = --target=x86_64-unknown-none-elf
+
+LDFLAGS = -m elf_x86_64 -nostdlib -static \
+          -z max-page-size=0x1000 -T linker.ld
+
+OBJECTS = build/kernel/main.o \
+          build/kernel/serial.o \
+          build/kernel/cpu.o \
+          build/kernel/memory.o \
+          build/kernel/framebuffer.o \
+          build/kernel/gui.o \
+          build/kernel/keyboard.o \
+          build/kernel/mouse.o \
+          build/kernel/shell.o \
+          build/kernel/vfs.o \
+          build/kernel/ata.o \
+          build/kernel/interrupts.o \
+          build/kernel/interrupts_asm.o \
+          build/kernel/timer.o \
+          build/kernel/process.o \
+          build/kernel/packages.o \
+          build/kernel/dv_calc.o \
+          build/kernel/dv_ted.o \
+          build/kernel/dv_elf.o \
+          build/kernel/scheduler.o
+
+.PHONY: all clean check
+
+all: build/DEVIL.ELF
+
+build/DEVIL.ELF: $(OBJECTS) linker.ld
+	$(LD) $(LDFLAGS) -o $@ $(OBJECTS)
+
+build/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/kernel/interrupts_asm.o: kernel/interrupts.S
+	mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+check: build/DEVIL.ELF
+	file build/DEVIL.ELF
+	$(READELF) -h build/DEVIL.ELF
+
+clean:
+	rm -rf build
+
+
+build/kernel/vfs.o: kernel/vfs.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@

@@ -1,0 +1,158 @@
+
+#include <stdint.h>
+#include "mouse.h"
+
+static int mouse_x = 400;
+static int mouse_y = 300;
+static int screen_w = 800;
+static int screen_h = 600;
+
+static uint8_t buttons = 0;
+static uint8_t packet[3];
+static int packet_index = 0;
+
+static inline uint8_t inb(uint16_t port)
+{
+    uint8_t value;
+    __asm__ volatile ("inb %1, %0"
+                      : "=a"(value) : "Nd"(port));
+    return value;
+}
+
+static inline void outb(uint16_t port, uint8_t value)
+{
+    __asm__ volatile ("outb %0, %1"
+                      : : "a"(value), "Nd"(port));
+}
+
+static int wait_input_empty(void)
+{
+    for (int i = 0; i < 100000; i++) {
+        if (!(inb(0x64) & 2))
+            return 1;
+    }
+    return 0;
+}
+
+static int wait_output_full(void)
+{
+    for (int i = 0; i < 100000; i++) {
+        if (inb(0x64) & 1)
+            return 1;
+    }
+    return 0;
+}
+
+static int controller_command(uint8_t command)
+{
+    if (!wait_input_empty())
+        return 0;
+
+    outb(0x64, command);
+    return 1;
+}
+
+static int mouse_write(uint8_t value)
+{
+    if (!controller_command(0xD4))
+        return 0;
+
+    if (!wait_input_empty())
+        return 0;
+
+    outb(0x60, value);
+
+    if (!wait_output_full())
+        return 0;
+
+    uint8_t response = inb(0x60);
+    return response == 0xFA;
+}
+
+int mouse_init(int width, int height)
+{
+    if (width > 0) screen_w = width;
+    if (height > 0) screen_h = height;
+
+    mouse_x = screen_w / 2;
+    mouse_y = screen_h / 2;
+    buttons = 0;
+    packet_index = 0;
+
+    if (!controller_command(0xA8))
+        return 0;
+
+    if (!controller_command(0x20))
+        return 0;
+
+    if (!wait_output_full())
+        return 0;
+
+    uint8_t config = inb(0x60);
+
+    /* Polling mode: disable keyboard and mouse IRQs.
+       Enable the auxiliary PS/2 port clock. */
+    config &= (uint8_t)~0x02;
+    config &= (uint8_t)~0x20;
+
+    if (!controller_command(0x60))
+        return 0;
+
+    if (!wait_input_empty())
+        return 0;
+
+    outb(0x60, config);
+
+    if (!mouse_write(0xF6))
+        return 0;
+
+    if (!mouse_write(0xF4))
+        return 0;
+
+    return 1;
+}
+
+int mouse_poll(void)
+{
+    uint8_t status = inb(0x64);
+
+    /* Do not consume keyboard data. */
+    if (!(status & 1) || !(status & 0x20))
+        return 0;
+
+    uint8_t data = inb(0x60);
+
+    if (packet_index == 0 && !(data & 0x08))
+        return 0;
+
+    packet[packet_index++] = data;
+
+    if (packet_index < 3)
+        return 0;
+
+    packet_index = 0;
+
+    uint8_t flags = packet[0];
+
+    /* Ignore overflow packets. */
+    if (flags & 0xC0)
+        return 0;
+
+    int dx = (int)(int8_t)packet[1];
+    int dy = (int)(int8_t)packet[2];
+
+    mouse_x += dx;
+    mouse_y -= dy;
+
+    if (mouse_x < 0) mouse_x = 0;
+    if (mouse_y < 0) mouse_y = 0;
+    if (mouse_x >= screen_w) mouse_x = screen_w - 1;
+    if (mouse_y >= screen_h) mouse_y = screen_h - 1;
+
+    buttons = flags & 7;
+    return 1;
+}
+
+int mouse_get_x(void) { return mouse_x; }
+int mouse_get_y(void) { return mouse_y; }
+uint8_t mouse_get_buttons(void) { return buttons; }

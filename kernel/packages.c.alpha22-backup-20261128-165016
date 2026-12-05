@@ -1,0 +1,415 @@
+#include <stdint.h>
+
+#include "packages.h"
+#include "gui.h"
+
+#define PACKAGE_NAME_SIZE 64
+
+typedef struct {
+    const char *extension;
+    const char *platform;
+    const char *description;
+    const char *execution_status;
+} package_type_t;
+
+static const package_type_t package_types[] = {
+    { "devil",    "DEVIL OS",  "Native DEVIL package",       "NATIVE FORMAT PLANNED" },
+    { "exe",      "Windows",   "Windows executable",         "WINDOWS COMPATIBILITY NOT IMPLEMENTED" },
+    { "msi",      "Windows",   "Windows installer",          "WINDOWS INSTALLER NOT IMPLEMENTED" },
+    { "dll",      "Windows",   "Windows library",            "WINDOWS COMPATIBILITY NOT IMPLEMENTED" },
+    { "deb",      "Linux",     "Debian package",             "LINUX RUNTIME NOT IMPLEMENTED" },
+    { "rpm",      "Linux",     "RPM package",                "LINUX RUNTIME NOT IMPLEMENTED" },
+    { "appimage", "Linux",     "Portable Linux application", "LINUX RUNTIME NOT IMPLEMENTED" },
+    { "flatpak",  "Linux",     "Flatpak application",        "FLATPAK RUNTIME NOT IMPLEMENTED" },
+    { "apk",      "Android",   "Android application package", "ANDROID RUNTIME NOT IMPLEMENTED" },
+    { "app",      "macOS",     "macOS application bundle",   "DOWNLOAD/STORAGE ONLY; NOT EXECUTABLE" },
+    { "dmg",      "macOS",     "macOS disk image",           "DOWNLOAD/STORAGE ONLY; NOT EXECUTABLE" },
+    { "pkg",      "macOS",     "macOS installer package",    "DOWNLOAD/STORAGE ONLY; NOT EXECUTABLE" },
+    { "zip",      "Archive",   "ZIP archive",                "ARCHIVE EXTRACTION NOT IMPLEMENTED" },
+    { "tar",      "Archive",   "TAR archive",                "ARCHIVE EXTRACTION NOT IMPLEMENTED" },
+    { "gz",       "Archive",   "GZIP archive",               "ARCHIVE EXTRACTION NOT IMPLEMENTED" },
+    { "iso",      "Disk image","ISO disk image",             "MOUNTING NOT IMPLEMENTED" },
+    { "html",     "Web",       "HTML webpage or web app",    "BROWSER ENGINE NOT IMPLEMENTED" },
+    { "crx",      "Browser",   "Chromium browser extension", "BROWSER EXTENSION SUPPORT NOT IMPLEMENTED" }
+};
+
+static int text_equal_ignore_case(const char *a, const char *b)
+{
+    uint32_t i = 0;
+
+    while (a[i] && b[i]) {
+        char ca = a[i];
+        char cb = b[i];
+
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (char)(ca - 'A' + 'a');
+
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (char)(cb - 'A' + 'a');
+
+        if (ca != cb)
+            return 0;
+
+        i++;
+    }
+
+    return a[i] == '\0' && b[i] == '\0';
+}
+
+static int starts_with(const char *text, const char *prefix)
+{
+    uint32_t i = 0;
+
+    while (prefix[i]) {
+        if (text[i] != prefix[i])
+            return 0;
+
+        i++;
+    }
+
+    return 1;
+}
+
+static const char *get_extension(const char *filename)
+{
+    const char *dot = 0;
+    const char *p = filename;
+
+    if (!filename || !filename[0])
+        return 0;
+
+    while (*p) {
+        if (*p == '/' || *p == '\\')
+            dot = 0;
+        else if (*p == '.')
+            dot = p;
+
+        p++;
+    }
+
+    if (!dot || dot[1] == '\0')
+        return 0;
+
+    return dot + 1;
+}
+
+static const package_type_t *find_package_type(const char *extension)
+{
+    uint32_t count =
+        sizeof(package_types) / sizeof(package_types[0]);
+
+    for (uint32_t i = 0; i < count; i++) {
+        if (text_equal_ignore_case(
+                extension, package_types[i].extension))
+            return &package_types[i];
+    }
+
+    return 0;
+}
+
+static void show_package_help(void)
+{
+    gui_console_add_line("DEVIL OS PACKAGE MANAGER");
+    gui_console_add_line("PKGHELP - PACKAGE COMMAND HELP");
+    gui_console_add_line("PKGLIST - RECOGNIZED FILE FORMATS");
+    gui_console_add_line("PKGINFO filename - FILE INFORMATION");
+    gui_console_add_line("BROWSERS - BROWSER SUPPORT STATUS");
+    gui_console_add_line("FORMAT DETECTION ONLY");
+    gui_console_add_line("DOWNLOADS NOT IMPLEMENTED YET");
+}
+
+static void show_package_list(void)
+{
+    gui_console_add_line("RECOGNIZED PACKAGE FORMATS:");
+
+    gui_console_add_line("DEVIL: .devil");
+    gui_console_add_line("WINDOWS: .exe .msi .dll");
+    gui_console_add_line("LINUX: .deb .rpm .appimage");
+    gui_console_add_line("LINUX: .flatpak");
+    gui_console_add_line("ANDROID: .apk");
+    gui_console_add_line("MACOS: .app .dmg .pkg");
+    gui_console_add_line("ARCHIVES: .zip .tar .gz");
+    gui_console_add_line("DISK IMAGE: .iso");
+    gui_console_add_line("WEB: .html");
+    gui_console_add_line("BROWSER EXTENSION: .crx");
+    gui_console_add_line("RECOGNITION DOES NOT MEAN EXECUTION");
+}
+
+static void show_browser_list(void)
+{
+    gui_console_add_line("DEVIL OS BROWSER ECOSYSTEM");
+    gui_console_add_line("CHROMIUM: PLANNED");
+    gui_console_add_line("FIREFOX: PLANNED");
+    gui_console_add_line("BRAVE: PLANNED");
+    gui_console_add_line("CHROME: PLANNED");
+    gui_console_add_line("EDGE: PLANNED");
+    gui_console_add_line("OPERA: PLANNED");
+    gui_console_add_line("VIVALDI: PLANNED");
+    gui_console_add_line("SAFARI: NOT PORTABLE TO DEVIL OS");
+    gui_console_add_line("STATUS: NO BROWSER ENGINE YET");
+}
+
+static void show_package_info(const char *filename)
+{
+    const char *extension = get_extension(filename);
+
+    if (!extension) {
+        gui_console_add_line("FILE HAS NO RECOGNIZED EXTENSION");
+        gui_console_add_line("USAGE: PKGINFO filename.ext");
+        return;
+    }
+
+    const package_type_t *type =
+        find_package_type(extension);
+
+    if (!type) {
+        gui_console_add_line("FILE TYPE: UNKNOWN");
+        gui_console_add_line("PLATFORM: UNIDENTIFIED");
+        gui_console_add_line("EXECUTION: NOT SUPPORTED");
+        return;
+    }
+
+    gui_console_add_line("PACKAGE FILE INFORMATION");
+    gui_console_add_line(filename);
+    gui_console_add_line(type->description);
+    gui_console_add_line(type->platform);
+    gui_console_add_line(type->execution_status);
+}
+
+
+typedef struct {
+    const char *name;
+    const char *version;
+    const char *description;
+    int installed;
+} devil_app_t;
+
+static devil_app_t app_catalog[] = {
+    { "terminal",   "1.0", "DEVIL OS command terminal", 1 },
+    { "files",      "1.0", "File manager catalogue entry", 0 },
+    { "settings",   "1.0", "System settings catalogue entry", 0 },
+    { "calculator", "1.0", "Calculator catalogue entry", 0 },
+    { "editor",     "1.0", "Text editor catalogue entry", 0 },
+    { "browser",    "0.1", "Browser placeholder; engine not available", 0 }
+};
+
+#define APP_COUNT (sizeof(app_catalog) / sizeof(app_catalog[0]))
+
+static int find_app(const char *name)
+{
+    for (uint32_t i = 0; i < APP_COUNT; i++) {
+        if (text_equal_ignore_case(name, app_catalog[i].name))
+            return (int)i;
+    }
+
+    return -1;
+}
+
+static void app_show_store(void)
+{
+    gui_console_add_line("================================");
+    gui_console_add_line("       DEVIL OS APP STORE");
+    gui_console_add_line("================================");
+    gui_console_add_line("AVAILABLE APPLICATIONS:");
+
+    for (uint32_t i = 0; i < APP_COUNT; i++) {
+        gui_console_add_line(app_catalog[i].name);
+    }
+
+    gui_console_add_line("USE APPLIST OR APPINFO name");
+    gui_console_add_line("USE APPINSTALL name TO REGISTER");
+    gui_console_add_line("================================");
+}
+
+static void app_show_list(void)
+{
+    gui_console_add_line("DEVIL OS APPLICATION CATALOGUE:");
+
+    for (uint32_t i = 0; i < APP_COUNT; i++) {
+        gui_console_add_line(app_catalog[i].name);
+        gui_console_add_line(
+            app_catalog[i].installed
+                ? "STATUS: INSTALLED IN CURRENT SESSION"
+                : "STATUS: AVAILABLE");
+    }
+
+    gui_console_add_line("INSTALL STATUS IS TEMPORARY");
+}
+
+static void app_show_info(const char *name)
+{
+    int index = find_app(name);
+
+    if (index < 0) {
+        gui_console_add_line("APPLICATION NOT FOUND");
+        gui_console_add_line("USE APPLIST");
+        return;
+    }
+
+    gui_console_add_line("APPLICATION INFORMATION");
+    gui_console_add_line(app_catalog[index].name);
+    gui_console_add_line(app_catalog[index].version);
+    gui_console_add_line(app_catalog[index].description);
+    gui_console_add_line(
+        app_catalog[index].installed
+            ? "STATUS: INSTALLED IN CURRENT SESSION"
+            : "STATUS: AVAILABLE");
+}
+
+static void app_install(const char *name)
+{
+    int index = find_app(name);
+
+    if (index < 0) {
+        gui_console_add_line("APPLICATION NOT FOUND");
+        gui_console_add_line("USE APPLIST");
+        return;
+    }
+
+    if (app_catalog[index].installed) {
+        gui_console_add_line("APPLICATION ALREADY REGISTERED");
+        return;
+    }
+
+    app_catalog[index].installed = 1;
+    gui_console_add_line("APPLICATION REGISTERED:");
+    gui_console_add_line(app_catalog[index].name);
+    gui_console_add_line("RAM ONLY - NO APP BINARY INSTALLED");
+}
+
+static void app_remove(const char *name)
+{
+    int index = find_app(name);
+
+    if (index < 0) {
+        gui_console_add_line("APPLICATION NOT FOUND");
+        return;
+    }
+
+    if (!app_catalog[index].installed) {
+        gui_console_add_line("APPLICATION IS NOT INSTALLED");
+        return;
+    }
+
+    if (text_equal_ignore_case(name, "terminal")) {
+        gui_console_add_line("CANNOT REMOVE SYSTEM TERMINAL");
+        return;
+    }
+
+    app_catalog[index].installed = 0;
+    gui_console_add_line("APPLICATION REGISTRATION REMOVED:");
+    gui_console_add_line(app_catalog[index].name);
+    gui_console_add_line("NO APP BINARY WAS DELETED");
+}
+
+static void app_show_help(void)
+{
+    gui_console_add_line("DEVIL OS APP STORE COMMANDS");
+    gui_console_add_line("APPSTORE - OPEN APP STORE");
+    gui_console_add_line("APPLIST - LIST APPLICATIONS");
+    gui_console_add_line("APPINFO name - APPLICATION INFO");
+    gui_console_add_line("APPINSTALL name - REGISTER APP");
+    gui_console_add_line("APPREMOVE name - REMOVE REGISTRATION");
+    gui_console_add_line("APPHELP - SHOW THIS HELP");
+}
+
+int packages_execute(const char *command)
+{
+    
+    /* ALPHA 2.1: RESTORED LEGACY PACKAGE COMMANDS */
+
+    if (text_equal_ignore_case(command, "PKGTEST")) {
+        gui_console_add_line("========== PACKAGE MANAGER TEST ==========");
+        show_package_help();
+        show_package_list();
+        show_package_info("setup.exe");
+        show_package_info("firefox.dmg");
+        show_package_info("app.deb");
+        show_browser_list();
+        gui_console_add_line("PACKAGE MANAGER TEST COMPLETE");
+        return 1;
+    }
+
+    if (text_equal_ignore_case(command, "PKGHELP")) {
+        show_package_help();
+        return 1;
+    }
+
+    if (text_equal_ignore_case(command, "PKGLIST")) {
+        show_package_list();
+        return 1;
+    }
+
+    if (text_equal_ignore_case(command, "BROWSERS")) {
+        show_browser_list();
+        return 1;
+    }
+
+    if (starts_with(command, "PKGINFO ")) {
+        const char *filename = command + 8;
+
+        if (*filename == '\0') {
+            gui_console_add_line("USAGE: PKGINFO filename");
+        } else {
+            show_package_info(filename);
+        }
+
+        return 1;
+    }
+
+if (text_equal_ignore_case(command, "APPHELP")) {
+        app_show_help();
+        return 1;
+    }
+
+    if (text_equal_ignore_case(command, "APPSTORE")) {
+        app_show_store();
+        return 1;
+    }
+
+    if (text_equal_ignore_case(command, "APPLIST")) {
+        app_show_list();
+        return 1;
+    }
+
+    if (starts_with(command, "APPINFO ")) {
+        const char *name = command + 8;
+        while (*name == ' ')
+            name++;
+
+        if (!name[0])
+            gui_console_add_line("USAGE: APPINFO name");
+        else
+            app_show_info(name);
+
+        return 1;
+    }
+
+    if (starts_with(command, "APPINSTALL ")) {
+        const char *name = command + 11;
+        while (*name == ' ')
+            name++;
+
+        if (!name[0])
+            gui_console_add_line("USAGE: APPINSTALL name");
+        else
+            app_install(name);
+
+        return 1;
+    }
+
+    if (starts_with(command, "APPREMOVE ")) {
+        const char *name = command + 10;
+        while (*name == ' ')
+            name++;
+
+        if (!name[0])
+            gui_console_add_line("USAGE: APPREMOVE name");
+        else
+            app_remove(name);
+
+        return 1;
+    }
+
+    return 0;
+}

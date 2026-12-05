@@ -1,0 +1,46 @@
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/main.c -o build/kernel/main.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/serial.c -o build/kernel/serial.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/cpu.c -o build/kernel/cpu.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/memory.c -o build/kernel/memory.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/framebuffer.c -o build/kernel/framebuffer.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/gui.c -o build/kernel/gui.o
+kernel/gui.c:1196:9: warning: unused variable 'sw' [-Wunused-variable]
+ 1196 |     int sw = (int)framebuffer_width();
+      |         ^~
+kernel/gui.c:916:12: warning: unused function 'gui_max' [-Wunused-function]
+  916 | static int gui_max(int a, int b)
+      |            ^~~~~~~
+2 warnings generated.
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/keyboard.c -o build/kernel/keyboard.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/mouse.c -o build/kernel/mouse.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/shell.c -o build/kernel/shell.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/vfs.c -o build/kernel/vfs.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/ata.c -o build/kernel/ata.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/interrupts.c -o build/kernel/interrupts.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -c kernel/interrupts.S -o build/kernel/interrupts_asm.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/timer.c -o build/kernel/timer.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/process.c -o build/kernel/process.o
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/packages.c -o build/kernel/packages.o
+kernel/packages.c:688:17: warning: unused function 'devil_package_hash' [-Wunused-function]
+  688 | static uint32_t devil_package_hash(const uint8_t *bytes, uint32_t length)
+      |                 ^~~~~~~~~~~~~~~~~~
+1 warning generated.
+mkdir -p build/kernel/
+/opt/local/bin/clang-mp-20 --target=x86_64-unknown-none-elf -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-pic -fno-pie -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mno-red-zone -mcmodel=kernel -mno-sse -mno-sse2 -mno-mmx -mno-avx -fno-vectorize -fno-slp-vectorize -Iinclude -Ikernel -c kernel/scheduler.c -o build/kernel/scheduler.o
+/opt/local/libexec/llvm-20/bin/ld.lld -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -T linker.ld -o build/DEVIL.ELF build/kernel/main.o build/kernel/serial.o build/kernel/cpu.o build/kernel/memory.o build/kernel/framebuffer.o build/kernel/gui.o build/kernel/keyboard.o build/kernel/mouse.o build/kernel/shell.o build/kernel/vfs.o build/kernel/ata.o build/kernel/interrupts.o build/kernel/interrupts_asm.o build/kernel/timer.o build/kernel/process.o build/kernel/packages.o build/kernel/scheduler.o

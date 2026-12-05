@@ -1,0 +1,23 @@
+
+#ifndef DEVIL_GUI_H
+#define DEVIL_GUI_H
+
+#include <stdint.h>
+
+void gui_init(void);
+void gui_draw(void);
+void gui_update_clock(void);
+void gui_update_dynamic(void);
+void gui_set_clock(const char *time_text, const char *date_text);
+
+void gui_set_system_info(const char *cpu,
+                         uint64_t ram_mb,
+                         uint64_t ticks,
+                         uint64_t uptime_seconds);
+
+void gui_console_clear(void);
+void gui_console_add_line(const char *line);
+void gui_console_set_input(const char *input);
+void gui_console_scroll(int lines);
+
+#endif

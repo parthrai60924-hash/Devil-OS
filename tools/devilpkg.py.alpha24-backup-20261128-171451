@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import struct
+import sys
+
+MAGIC = 0x474B5044
+VERSION = 1
+HEADER = struct.Struct("<7I64s16s")
+SECTOR = 512
+MAX_PAYLOAD = 512 * SECTOR
+RESERVED_SECTORS = 595
+
+def fnv(data):
+    h = 2166136261
+    for b in data:
+        h ^= b
+        h = (h * 16777619) & 0xffffffff
+    return h
+
+def make_header(name, version, payload, flags=0):
+    nb = name.encode("ascii")
+    vb = version.encode("ascii")
+    if not nb or len(nb) > 63 or len(vb) > 15:
+        raise ValueError("Name must be 1-63 ASCII bytes; version 1-15")
+    if any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." for c in name):
+        raise ValueError("Package name may contain only letters, digits, dot, dash and underscore")
+    payload_hash = fnv(payload)
+    raw = HEADER.pack(
+        MAGIC, VERSION, HEADER.size, len(payload),
+        payload_hash, flags, 0,
+        nb + b"\0" * (64-len(nb)),
+        vb + b"\0" * (16-len(vb))
+    )
+    checksum = fnv(raw[:24] + raw[28:])
+    raw = HEADER.pack(
+        MAGIC, VERSION, HEADER.size, len(payload),
+        payload_hash, flags, checksum,
+        nb + b"\0" * (64-len(nb)),
+        vb + b"\0" * (16-len(vb))
+    )
+    return raw + b"\0" * (SECTOR-len(raw))
+
+def parse_package(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    if len(raw) < SECTOR:
+        raise ValueError("Package is shorter than its header sector")
+    fields = HEADER.unpack(raw[:HEADER.size])
+    magic, version, hsize, length, phash, flags, checksum, name, appver = fields
+    if magic != MAGIC or version != VERSION or hsize != HEADER.size:
+        raise ValueError("Unsupported or invalid DEVIL package header")
+    if length == 0 or length > MAX_PAYLOAD:
+        raise ValueError("Payload must be between 1 byte and 256 KiB")
+    if fnv(raw[SECTOR:SECTOR+length]) != phash:
+        raise ValueError("Payload checksum mismatch")
+    if fnv(raw[:24] + raw[28:HEADER.size]) != checksum:
+        raise ValueError("Header checksum mismatch")
+    return raw, fields
+
+def create(args):
+    with open(args.payload, "rb") as f:
+        payload = f.read()
+    if not payload or len(payload) > MAX_PAYLOAD:
+        raise ValueError("Payload must be between 1 byte and 256 KiB")
+    header = make_header(args.name, args.version, payload)
+    with open(args.output, "wb") as f:
+        f.write(header)
+        f.write(payload)
+    print("Created:", args.output)
+    print("Package:", args.name)
+    print("Version:", args.version)
+    print("Payload bytes:", len(payload))
+
+def import_package(args):
+    raw, fields = parse_package(args.package)
+    with open(args.disk, "r+b") as disk:
+        disk.seek(0, os.SEEK_END)
+        size = disk.tell()
+        if size % SECTOR:
+            raise ValueError("Disk image size is not sector-aligned")
+        sectors = size // SECTOR
+        if sectors <= RESERVED_SECTORS:
+            raise ValueError("Disk image is too small")
+        base = sectors - RESERVED_SECTORS
+        payload = raw[SECTOR:SECTOR+fields[3]]
+        padded = payload + b"\0" * ((-len(payload)) % SECTOR)
+        disk.seek((base + 1) * SECTOR)
+        disk.write(padded)
+        disk.flush()
+        os.fsync(disk.fileno())
+        disk.seek(base * SECTOR)
+        disk.write(raw[:SECTOR])
+        disk.flush()
+        os.fsync(disk.fileno())
+    print("Imported package into disk image.")
+    print("Package:", fields[7].split(b"\0", 1)[0].decode("ascii"))
+    print("Storage LBA:", base)
+    print("Payload bytes:", fields[3])
+    print("IMPORTANT: Keep QEMU stopped while importing.")
+
+def inspect(args):
+    raw, fields = parse_package(args.package)
+    print("DEVIL PACKAGE")
+    print("Name:", fields[7].split(b"\0", 1)[0].decode("ascii"))
+    print("Version:", fields[8].split(b"\0", 1)[0].decode("ascii"))
+    print("Payload bytes:", fields[3])
+    print("Payload checksum: VALID")
+    print("Header checksum: VALID")
+
+parser = argparse.ArgumentParser(description="DEVIL OS native package utility")
+sub = parser.add_subparsers(dest="command", required=True)
+
+p = sub.add_parser("create")
+p.add_argument("output")
+p.add_argument("name")
+p.add_argument("version")
+p.add_argument("payload")
+p.set_defaults(func=create)
+
+p = sub.add_parser("import")
+p.add_argument("disk")
+p.add_argument("package")
+p.set_defaults(func=import_package)
+
+p = sub.add_parser("inspect")
+p.add_argument("package")
+p.set_defaults(func=inspect)
+
+args = parser.parse_args()
+try:
+    args.func(args)
+except Exception as e:
+    print("ERROR:", e, file=sys.stderr)
+    sys.exit(1)

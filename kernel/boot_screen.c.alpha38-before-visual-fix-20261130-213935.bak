@@ -1,0 +1,299 @@
+#include <stdint.h>
+#include "framebuffer.h"
+#include "boot_screen.h"
+
+#define BS_BG       0x07111F
+#define BS_PANEL    0x101E30
+#define BS_CYAN     0x00D9FF
+#define BS_WHITE    0xE8F4FF
+#define BS_MUTED    0x8CA4BC
+#define BS_GREEN    0x35D49A
+#define BS_RED      0xFF647C
+#define BS_BAR_BG   0x20364C
+
+static int screen_w;
+static int screen_h;
+static int progress_value;
+static unsigned int log_count;
+
+typedef struct {
+    char stage[36];
+    char detail[48];
+    int success;
+} boot_log_t;
+
+static boot_log_t logs[8];
+
+static const uint8_t font[36][5] = {
+    {0x7E,0x11,0x11,0x11,0x7E}, /* A */
+    {0x7F,0x49,0x49,0x49,0x36}, /* B */
+    {0x3E,0x41,0x41,0x41,0x22}, /* C */
+    {0x7F,0x41,0x41,0x22,0x1C}, /* D */
+    {0x7F,0x49,0x49,0x49,0x41}, /* E */
+    {0x7F,0x09,0x09,0x09,0x01}, /* F */
+    {0x3E,0x41,0x49,0x49,0x7A}, /* G */
+    {0x7F,0x08,0x08,0x08,0x7F}, /* H */
+    {0x00,0x41,0x7F,0x41,0x00}, /* I */
+    {0x20,0x40,0x41,0x3F,0x01}, /* J */
+    {0x7F,0x08,0x14,0x22,0x41}, /* K */
+    {0x7F,0x40,0x40,0x40,0x40}, /* L */
+    {0x7F,0x02,0x0C,0x02,0x7F}, /* M */
+    {0x7F,0x04,0x08,0x10,0x7F}, /* N */
+    {0x3E,0x41,0x41,0x41,0x3E}, /* O */
+    {0x7F,0x09,0x09,0x09,0x06}, /* P */
+    {0x3E,0x41,0x51,0x21,0x5E}, /* Q */
+    {0x7F,0x09,0x19,0x29,0x46}, /* R */
+    {0x46,0x49,0x49,0x49,0x31}, /* S */
+    {0x01,0x01,0x7F,0x01,0x01}, /* T */
+    {0x3F,0x40,0x40,0x40,0x3F}, /* U */
+    {0x1F,0x20,0x40,0x20,0x1F}, /* V */
+    {0x3F,0x40,0x38,0x40,0x3F}, /* W */
+    {0x63,0x14,0x08,0x14,0x63}, /* X */
+    {0x07,0x08,0x70,0x08,0x07}, /* Y */
+    {0x61,0x51,0x49,0x45,0x43}, /* Z */
+    {0x3E,0x45,0x49,0x51,0x3E}, /* 0 */
+    {0x00,0x21,0x7F,0x01,0x00}, /* 1 */
+    {0x23,0x45,0x49,0x51,0x21}, /* 2 */
+    {0x22,0x41,0x49,0x49,0x36}, /* 3 */
+    {0x0C,0x14,0x24,0x7F,0x04}, /* 4 */
+    {0x72,0x51,0x51,0x51,0x4E}, /* 5 */
+    {0x1E,0x29,0x49,0x49,0x06}, /* 6 */
+    {0x40,0x47,0x48,0x50,0x60}, /* 7 */
+    {0x36,0x49,0x49,0x49,0x36}, /* 8 */
+    {0x30,0x49,0x49,0x4A,0x3C}  /* 9 */
+};
+
+static void copy_text(char *dst, unsigned int cap, const char *src)
+{
+    unsigned int i = 0;
+
+    if (!cap)
+        return;
+
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+
+    while (i + 1 < cap && src[i]) {
+        dst[i] = src[i];
+        i++;
+    }
+
+    dst[i] = '\0';
+}
+
+static const uint8_t *glyph_for(char c)
+{
+    static const uint8_t blank[5] = {0,0,0,0,0};
+    static const uint8_t dash[5]  = {0x08,0x08,0x08,0x08,0x08};
+    static const uint8_t dot[5]   = {0,0x60,0x60,0,0};
+    static const uint8_t colon[5] = {0,0x36,0x36,0,0};
+    static const uint8_t slash[5] = {0x20,0x10,0x08,0x04,0x02};
+    static const uint8_t percent[5] = {0x63,0x13,0x08,0x64,0x63};
+    static const uint8_t equal[5] = {0x14,0x14,0x14,0x14,0x14};
+
+    if (c >= 'a' && c <= 'z')
+        c = (char)(c - 'a' + 'A');
+
+    if (c >= 'A' && c <= 'Z')
+        return font[c - 'A'];
+
+    if (c >= '0' && c <= '9')
+        return font[26 + c - '0'];
+
+    switch (c) {
+        case '-': return dash;
+        case '.': return dot;
+        case ':': return colon;
+        case '/': return slash;
+        case '%': return percent;
+        case '=': return equal;
+        default: return blank;
+    }
+}
+
+static void draw_char(int x, int y, char c,
+                      uint32_t color, int scale)
+{
+    const uint8_t *glyph = glyph_for(c);
+
+    for (int col = 0; col < 5; col++) {
+        for (int row = 0; row < 7; row++) {
+            if (glyph[col] & (1u << row)) {
+                framebuffer_draw_rect(
+                    x + col * scale,
+                    y + row * scale,
+                    scale,
+                    scale,
+                    color
+                );
+            }
+        }
+    }
+}
+
+static void draw_text(int x, int y, const char *text,
+                      uint32_t color, int scale)
+{
+    if (!text || scale < 1)
+        return;
+
+    while (*text) {
+        if (x + 5 * scale >= screen_w)
+            break;
+
+        draw_char(x, y, *text, color, scale);
+        x += 7 * scale;
+        text++;
+    }
+}
+
+static void draw_panel(int x, int y, int w, int h)
+{
+    if (w > 0 && h > 0)
+        framebuffer_draw_rect(x, y, w, h, BS_PANEL);
+}
+
+static void render(void)
+{
+    if (screen_w <= 0 || screen_h <= 0)
+        return;
+
+    int scale = screen_w >= 800 ? 2 : 1;
+    int margin = screen_w >= 800 ? 36 : 12;
+    int panel_w = screen_w - margin * 2;
+
+    if (panel_w <= 0)
+        return;
+
+    framebuffer_draw_rect(0, 0, screen_w, screen_h, BS_BG);
+
+    draw_text(margin, margin, "DEVIL OS", BS_CYAN, scale);
+    draw_text(margin, margin + 20 * scale,
+              "ALPHA 3.8 - NEON VANGUARD", BS_WHITE, scale);
+
+    int panel_y = margin + 52 * scale;
+    int panel_h = screen_h - panel_y - margin;
+
+    if (panel_h < 80)
+        panel_h = screen_h - margin * 2;
+
+    if (panel_h <= 0)
+        return;
+
+    draw_panel(margin, panel_y, panel_w, panel_h);
+
+    draw_text(margin + 14, panel_y + 14,
+              "SYSTEM STARTUP", BS_CYAN, scale);
+
+    int bar_x = margin + 14;
+    int bar_y = panel_y + 42 * scale;
+    int bar_w = panel_w - 28;
+
+    if (bar_w > 0 && bar_y + 10 <= screen_h) {
+        framebuffer_draw_rect(bar_x, bar_y, bar_w, 8, BS_BAR_BG);
+
+        int fill = (bar_w * progress_value) / 100;
+        if (fill > 0)
+            framebuffer_draw_rect(bar_x, bar_y, fill, 8, BS_CYAN);
+    }
+
+    char percent_text[5];
+    unsigned int p = (unsigned int)progress_value;
+    percent_text[0] = (char)('0' + (p / 100) % 10);
+    percent_text[1] = (char)('0' + (p / 10) % 10);
+    percent_text[2] = (char)('0' + p % 10);
+    percent_text[3] = '%';
+    percent_text[4] = '\0';
+
+    draw_text(margin + 14, bar_y + 15 * scale,
+              percent_text, BS_WHITE, scale);
+
+    int log_y = bar_y + 42 * scale;
+    int line_h = 12 * scale;
+    int available = screen_h - log_y - margin;
+    int max_lines = available > 0 ? available / line_h : 0;
+
+    if (max_lines > 8)
+        max_lines = 8;
+
+    unsigned int start = log_count > (unsigned int)max_lines
+                       ? log_count - (unsigned int)max_lines : 0;
+
+    for (unsigned int i = start; i < log_count; i++) {
+        unsigned int slot = i % 8;
+        int y = log_y + (int)(i - start) * line_h;
+
+        if (y + 8 * scale >= screen_h)
+            break;
+
+        draw_text(margin + 14, y,
+                  logs[slot].success ? "OK" : "CHECK",
+                  logs[slot].success ? BS_GREEN : BS_RED,
+                  scale);
+
+        draw_text(margin + 65, y,
+                  logs[slot].stage, BS_WHITE, scale);
+
+        draw_text(margin + 65, y + 8 * scale,
+                  logs[slot].detail, BS_MUTED, scale);
+    }
+}
+
+void boot_screen_init(void)
+{
+    screen_w = (int)framebuffer_width();
+    screen_h = (int)framebuffer_height();
+
+    progress_value = 0;
+    log_count = 0;
+
+    for (unsigned int i = 0; i < 8; i++) {
+        logs[i].stage[0] = '\0';
+        logs[i].detail[0] = '\0';
+        logs[i].success = 0;
+    }
+
+    render();
+}
+
+void boot_screen_step(const char *stage,
+                      const char *detail,
+                      int success,
+                      int progress)
+{
+    if (screen_w <= 0 || screen_h <= 0)
+        return;
+
+    if (progress < 0)
+        progress = 0;
+    if (progress > 100)
+        progress = 100;
+
+    if (progress < progress_value)
+        progress = progress_value;
+
+    progress_value = progress;
+
+    unsigned int slot = log_count % 8;
+
+    copy_text(logs[slot].stage,
+              sizeof(logs[slot].stage), stage);
+
+    copy_text(logs[slot].detail,
+              sizeof(logs[slot].detail), detail);
+
+    logs[slot].success = success ? 1 : 0;
+    log_count++;
+
+    render();
+}
+
+void boot_screen_finish(void)
+{
+    boot_screen_step("DESKTOP",
+                     "STARTING DEVIL OS DESKTOP",
+                     1,
+                     100);
+}

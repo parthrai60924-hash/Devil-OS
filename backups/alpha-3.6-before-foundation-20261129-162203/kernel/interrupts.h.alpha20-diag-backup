@@ -1,0 +1,11 @@
+
+#ifndef DEVIL_INTERRUPTS_H
+#define DEVIL_INTERRUPTS_H
+
+#include <stdint.h>
+
+void interrupts_init(void);
+void interrupt_handler(uint64_t vector);
+int interrupts_is_ready(void);
+
+#endif

@@ -1,0 +1,243 @@
+#include <stdint.h>
+#include <limine.h>
+
+#include "cpu.h"
+#include "memory.h"
+#include "framebuffer.h"
+#include "serial.h"
+#include "gui.h"
+#include "keyboard.h"
+#include "mouse.h"
+#include "shell.h"
+#include "interrupts.h"
+#include "timer.h"
+#include "ata.h"
+#include "scheduler.h"
+#include "boot_screen.h"
+#include "network.h"
+#include "audio.h"
+#include "vga.h"
+#include "pci.h"
+#include "xhci.h"
+
+__attribute__((used, section(".requests_start")))
+static volatile uint64_t request_start_marker[4] = {
+    0xf6b8f4b39de7d1ae,
+    0xfab91a6940fcb9cf,
+    0x785c6ed015d3e316,
+    0x181e920a7852b9d9
+};
+
+__attribute__((used, section(".requests")))
+static volatile uint64_t base_revision[3] = {
+    0xf9562b2d5c95a6c8,
+    0x6a7b384944536bdc,
+    6
+};
+
+__attribute__((used, section(".requests_end")))
+static volatile uint64_t request_end_marker[2] = {
+    0xadc0e0531bb10d03,
+    0x9572709f31764c62
+};
+
+static void print_number(uint64_t value)
+{
+    char buffer[24];
+    char reverse[24];
+    uint32_t length = 0;
+
+    if (value == 0) {
+        serial_print("0");
+        return;
+    }
+
+    while (value && length < sizeof(reverse)) {
+        reverse[length++] = (char)('0' + value % 10);
+        value /= 10;
+    }
+
+    for (uint32_t i = 0; i < length; i++)
+        buffer[i] = reverse[length - 1 - i];
+
+    buffer[length] = '\0';
+    serial_print(buffer);
+}
+
+__attribute__((used, section(".requests")))
+static volatile struct limine_executable_cmdline_request boot_command_line = {
+    .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID,
+    .revision = 0
+};
+
+static int xhci_test_requested(void)
+{
+    static const char option[] = "xhci-test";
+    const char *command = boot_command_line.response ? boot_command_line.response->cmdline : 0;
+    if (!command)
+        return 0;
+    for (unsigned i = 0; i < sizeof(option); i++)
+        if (command[i] != option[i])
+            return 0;
+    return 1;
+}
+
+/* Give the artwork time to be seen, even if no timer ticks arrive. */
+static void keep_splash_visible(uint64_t start)
+{
+    const uint64_t minimum_ticks = 150; /* 1.5 seconds at 100 Hz. */
+    uint64_t last = timer_get_ticks();
+    unsigned idle_polls = 0;
+    while (last - start < minimum_ticks) {
+        uint64_t now = timer_get_ticks();
+        if (now != last) {
+            last = now;
+            idle_polls = 0;
+            boot_screen_animate((unsigned)(now - start));
+        } else if (++idle_polls == 5000000u) {
+            serial_print("BOOT WARNING: PIT stalled while displaying splash.\r\n");
+            break;
+        }
+        __asm__ volatile ("pause");
+    }
+}
+
+void kernel_main(void)
+{
+    uint64_t last_reported_second = UINT64_MAX;
+
+    serial_init();
+    serial_print("\r\nDEVIL OS Alpha 1.6\r\n");
+
+    if (base_revision[2] != 0) {
+        serial_print("ERROR: Limine revision unavailable\r\n");
+        for (;;)
+            __asm__ volatile ("cli; hlt");
+    }
+
+    interrupts_init();
+
+    if (!framebuffer_init()) {
+        serial_print("ERROR: Framebuffer unavailable\r\n");
+        for (;;)
+            __asm__ volatile ("cli; hlt");
+    }
+
+    boot_screen_init();
+    serial_print("BOOT: Framebuffer and startup screen ready.\r\n");
+
+    scheduler_init();
+    timer_init();
+    boot_screen_progress(20);
+    uint64_t startup_ticks = timer_get_ticks();
+    __asm__ volatile ("sti" ::: "memory");
+
+    cpu_print_vendor();
+    ata_init();
+    pci_probe();
+    network_probe();
+    boot_screen_progress(45);
+    int mouse_ok = mouse_init((int)framebuffer_width(), (int)framebuffer_height());
+    serial_print(mouse_ok ? "BOOT: PS/2 mouse ready.\r\n"
+                          : "BOOT WARNING: PS/2 mouse unavailable.\r\n");
+
+    if (!memory_init())
+        serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
+
+    platform_acpi_init();
+    xhci_init(xhci_test_requested());
+    network_init();
+    audio_init();
+    vga_init();
+    boot_screen_progress(70);
+    keyboard_init();
+    gui_init();
+    shell_init();
+    gui_load_preferences();
+    boot_screen_progress(90);
+    serial_print("BOOT: Keyboard, desktop state, shell and VFS initialized.\r\n");
+
+    char rtc_time[9];
+    char rtc_date[9];
+    if (timer_read_rtc(rtc_time, rtc_date))
+        gui_set_clock(rtc_time, rtc_date);
+    else
+        serial_print("BOOT WARNING: CMOS clock unavailable.\r\n");
+
+    keep_splash_visible(startup_ticks);
+    boot_screen_finish();
+
+    if (timer_get_ticks() == startup_ticks)
+        serial_print("BOOT WARNING: No PIT interrupt observed during startup.\r\n");
+    else
+        serial_print("BOOT: PIT interrupts observed during startup.\r\n");
+
+    gui_draw();
+    serial_print("Desktop displayed.\r\n");
+
+    for (;;) {
+        char key = keyboard_poll();
+
+        if (key && gui_handle_key(key)) {
+                /* Built-in GUI application handled the key. */
+            } else if (key && gui_app_manager_accepts_keyboard()) {
+            serial_print("APP MANAGER KEY: ");
+            serial_write_char(key);
+            serial_print("\r\n");
+            gui_app_manager_handle_key(key);
+        } else if (key && gui_accepts_keyboard()) {
+            serial_print("KEY RECEIVED: ");
+            serial_write_char(key);
+            serial_print("\r\n");
+            shell_handle_key(key);
+        }
+
+        if (mouse_poll()) {
+            gui_handle_mouse(
+                mouse_get_x(),
+                mouse_get_y(),
+                mouse_get_buttons()
+            );
+        }
+
+        uint64_t ticks = timer_get_ticks();
+
+        uint64_t seconds = timer_get_seconds();
+
+        if (seconds != last_reported_second) {
+            last_reported_second = seconds;
+
+            gui_set_system_info(
+                cpu_get_brand(),
+                memory_get_usable_bytes() / (1024ULL * 1024ULL),
+                ticks,
+                seconds
+            );
+            gui_update_dynamic();
+
+            serial_print("PIT ticks: ");
+            print_number(timer_get_ticks());
+            serial_print(" | uptime: ");
+            print_number(seconds);
+            serial_print(" seconds\r\n");
+
+            char rtc_time[9];
+            char rtc_date[9];
+
+            if (timer_read_rtc(rtc_time, rtc_date)) {
+                gui_set_clock(rtc_time, rtc_date);
+                gui_update_clock();
+
+                serial_print("RTC: ");
+                serial_print(rtc_date);
+                serial_print(" ");
+                serial_print(rtc_time);
+                serial_print("\r\n");
+            } else {
+                serial_print("RTC: read unavailable\r\n");
+            }
+        }
+
+        __asm__ volatile ("pause");
+    }
+}
