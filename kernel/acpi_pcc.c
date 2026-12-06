@@ -6,7 +6,7 @@ static int idle(acpi_pcc *c){
     uint64_t signature,status;
     return c->ready&&!c->failed&&c->io.read(c->io.ctx,c->base,4,&signature)&&
            signature==(0x50434300u|c->id)&&
-           c->io.read(c->io.ctx,c->base+6,2,&status)&&(status&1)&&!(status&12);
+           c->io.read(c->io.ctx,c->base+6,2,&status)&&(status&1)&&!(status&14);
 }
 int acpi_pcc_open(acpi_pcc *c,const uint8_t *table,size_t len,unsigned id,const acpi_pcc_io *io){
     if(!c)return 0;
@@ -20,7 +20,11 @@ int acpi_pcc_open(acpi_pcc *c,const uint8_t *table,size_t len,unsigned id,const 
         if(i==id)entry=table+off;
         off+=table[off+1];
     }
-    if(!entry||entry[0]!=0||entry[1]!=62)return 0;
+    if(!entry||entry[0]>2||entry[1]!=(entry[0]==2?90:62))return 0;
+    /* Types 1 and 2 use the generic shared-memory layout. This backend
+     * never requests a completion interrupt; unexpected IRQ/notification
+     * status is rejected rather than acknowledging an unowned interrupt. */
+    if(entry[0]&&(entry[6]&~3u))return 0;
     uint64_t base=le(entry+8,8),length=le(entry+16,8),db=le(entry+28,8);
     unsigned access=entry[27],width=entry[25];
     if(entry[24]||entry[26]||!base||base%8||length<=8||length>1048576||
@@ -41,7 +45,7 @@ int acpi_pcc_open(acpi_pcc *c,const uint8_t *table,size_t len,unsigned id,const 
     if(interval>1000000u||latency>100000u)return 0;
     c->base=base;c->length=length;c->doorbell=db;c->preserve=preserve;c->set=set;
     c->interval_us=interval;c->timeout_us=latency*10+10000u;
-    c->id=id;c->bytes=bytes;c->io.ctx=io->ctx;c->io.read=io->read;c->io.write=io->write;
+    c->id=id;c->type=entry[0];c->bytes=bytes;c->io.ctx=io->ctx;c->io.read=io->read;c->io.write=io->write;
     c->io.now_us=io->now_us;c->io.relax=io->relax;c->ready=1;
     if(!idle(c)){c->ready=0;return 0;}
     return 1;
@@ -70,7 +74,7 @@ int acpi_pcc_command(acpi_pcc *c,unsigned command){
         if(status&1){
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             c->last_complete=c->io.now_us(c->io.ctx);c->issued=1;
-            if(status&12){c->failed=1;return 0;}
+            if(status&14){c->failed=1;return 0;}
             return 1;
         }
         if(c->io.now_us(c->io.ctx)-start>=c->timeout_us)break;
