@@ -1,5 +1,19 @@
 #include "ar9285_init.h"
 #include "ar9285_cal.h"
+/* Program the validated EEPROM station address without altering mode flags.
+ * AR9002 STA_ID0/STA_ID1, as documented in ath9k reg.h. */
+static int program_station_mac(const ar9285_reset_io *io,const ar9285_info *b){
+    uint32_t lo=(uint32_t)b->mac[0]|((uint32_t)b->mac[1]<<8)|
+        ((uint32_t)b->mac[2]<<16)|((uint32_t)b->mac[3]<<24);
+    uint32_t hi=(uint32_t)b->mac[4]|((uint32_t)b->mac[5]<<8);
+    uint32_t old=io->read(io->ctx,0x8004);
+    if(old==UINT32_MAX||io->read(io->ctx,0x0840)!=0||
+       (io->read(io->ctx,8)&4u))return 0;
+    hi|=old&0xffff0000u;
+    io->write(io->ctx,0x8000,lo);
+    io->write(io->ctx,0x8004,hi);
+    return io->read(io->ctx,0x8000)==lo&&io->read(io->ctx,0x8004)==hi;
+}
 /* Serialized, explicit initialization entry point. Never start DMA before
  * authenticated policy, board setup, calibration and RF verification. */
 int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_transport *out){
@@ -26,7 +40,8 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
        (io->read(io->ctx,8)&4u)||!e->bus_master(io->ctx,0))goto error;
     if(!ar9285_reset_sequence(io,AR9285_RESET_WARM))goto error;
     s->state=AR9285_INIT_RESET;
-    if(!c->board_setup(c->platform,&b,&tables,t->channel))goto error;
+    if(!c->board_setup(c->platform,&b,&tables,t->channel)||
+       !program_station_mac(io,&b))goto error;
     s->state=AR9285_INIT_BOARD;
     if(!ar9285_cl_calibrate(io,rev,c->ht!=0)||
        !ar9285_pa_calibrate(io,rev,c->high_power,&s->pa_offset)||
