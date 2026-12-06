@@ -56,6 +56,13 @@ jobs:
           sudo apt-get install -y qemu-system-x86 clang lld llvm make gcc curl git xorriso mtools binutils
       - name: BIOS desktop boot test
         run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/DEVIL-OS.iso
+      - name: AMD four-vCPU power mailbox test
+        run: |
+          cd DEVIL-OS
+          rm -rf vendor/limine-protocol
+          printf 'timeout: 0\ndefault_entry: 1\n/DEVIL OS AMD multicore test\n    protocol: limine\n    resolution: 1280x720x32\n    path: boot():/boot/DEVIL.ELF\n    cmdline: power-mp-test\n' > build/amd-mp.conf
+          DEVIL_BOOT_CONFIG=build/amd-mp.conf DEVIL_ISO_OUTPUT=build/amd-mp.iso bash scripts/build-iso.sh
+          python3 tests/qemu-smoke.py build/amd-mp.iso --amd-mp
       - name: Experimental USB keyboard test
         run: |
           cd DEVIL-OS
