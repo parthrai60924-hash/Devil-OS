@@ -5,12 +5,14 @@
 static unsigned vendor=1,ready=1,msr=1,ext=8,features=(1u<<7)|(1u<<9)|(1u<<10),cppc=1,leaf6=0;
 static unsigned reads,writes,fail_id,write_fail,ignore_write;
 static uint64_t enabled=1,cap=0xc0804020u,request=0xa06030b0u;
+static unsigned legacy_cmd=3,legacy_status=3,legacy_writes,legacy_stall,apic_id;
+static uint64_t legacy_limit=0x51;
 void cpu_power_test_cpuid(uint32_t leaf,uint32_t *a,uint32_t *b,uint32_t *c,uint32_t *d){
     *a=*b=*c=*d=0;
     switch(leaf){
     case 0:*a=6;if(vendor==1){*b=0x68747541;*d=0x69746e65;*c=0x444d4163;}
         if(vendor==2){*b=0x756e6547;*d=0x49656e69;*c=0x6c65746e;}break;
-    case 1:*d=msr<<5;*c=1u<<7;break;
+    case 1:*a=0x00100f00u;*b=apic_id<<24;*d=msr<<5;*c=1u<<7;break;
     case 6:*c=leaf6;*a=0x81;break;
     case 0x80000000:*a=0x80000000u+ext;break;
     case 0x80000007:assert(ext>=7);*d=features;break;
@@ -25,7 +27,10 @@ int x86_read_msr_safe(uint32_t id,uint64_t *out){
     case 0xc00102b0:*out=cap;return 1;
     case 0xc00102b1:*out=enabled;return 1;
     case 0xc00102b3:*out=request;return 1;
-    case 0xc0010063:*out=3;return 1;
+    case 0xc0010061:*out=legacy_limit;return 1;
+    case 0xc0010062:*out=legacy_cmd;return 1;
+    case 0xc0010063:*out=legacy_status;return 1;
+    case 0xc0010064:case 0xc0010065:case 0xc0010066:case 0xc0010067:case 0xc0010068:case 0xc0010069:case 0xc001006a:case 0xc001006b:*out=(UINT64_C(1)<<63);return 1;
     case 0xc00000e8:case 0xe8:*out=200;return 1;
     case 0xc00000e7:case 0xe7:*out=100;return 1;
     default:return 0;
@@ -34,6 +39,11 @@ int x86_read_msr_safe(uint32_t id,uint64_t *out){
 int x86_write_hwp_request_safe(uint64_t v){(void)v;assert(0);return 0;}
 int x86_write_amd_cppc_request_safe(uint64_t v){
     writes++;if(write_fail)return 0;if(!ignore_write)request=v;return 1;
+}
+int x86_write_amd_pstate_safe(uint64_t v){
+    legacy_writes++;legacy_cmd=(unsigned)v;
+    if(!legacy_stall)legacy_status=legacy_cmd;
+    return 1;
 }
 int main(void){
     cpu_power_caps c=cpu_power_capabilities();
