@@ -204,3 +204,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-amsdu-crypto-test.c kernel/wifi_amsdu_crypto.c kernel/wifi_amsdu.c kernel/wifi_ccmp.c kernel/wifi_aes.c kernel/wifi_crypto.c -o "$tmp/wifi-amsdu-crypto-test"
 "$tmp/wifi-amsdu-crypto-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-profile-test.c kernel/ar9285_platform.c kernel/ar9285_regulatory.c -o "$tmp/ar9285-profile-test"
+"$tmp/ar9285-profile-test"

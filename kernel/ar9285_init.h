@@ -60,6 +60,17 @@ typedef struct {
 } ar9285_platform_profile;
 /* Override in trusted board-specific kernel code with immutable profile data. */
 const ar9285_platform_profile *ar9285_platform_profile_get(void);
+/* Linked board catalogue: exact subsystem, revision, EEPROM version and
+ * adapter identity. No wildcard matches or duplicate matches. */
+typedef struct {
+    uint32_t subsystem;
+    unsigned revision;
+    uint16_t eeprom_version;
+    ar9285_platform_profile profile;
+} ar9285_board_entry;
+const ar9285_board_entry *ar9285_board_catalogue(unsigned *count);
+const ar9285_platform_profile *ar9285_board_select(const ar9285_board_entry *,
+    unsigned count,uint32_t subsystem,const ar9285_info *);
 int ar9285_platform_boot_config(ar9285_init_config *,ar9285_transport *,uint64_t);
 int ar9285_boot_activate(void);
 const wifi_transport *ar9285_boot_transport(void);

@@ -15,6 +15,12 @@ static int good;
 static const pci_device_t *probed_device;
 const char *ar9285_status(void){return status;}
 const ar9285_info *ar9285_get_info(void){return good?&info:0;}
+int ar9285_get_subsystem(uint32_t *out){
+    if(!out||!good||!probed_device)return 0;
+    uint32_t id=pci_config_read32(probed_device,0x2c);
+    if(!id||id==UINT32_MAX||!(id&0xffffu)||(id&0xffffu)==0xffffu)return 0;
+    *out=id;return 1;
+}
 /* Wake from network sleep only, never attempt a cold reset. Restore
  * the force-wake register after the diagnostic. */
 static int wake_for_probe(volatile uint32_t *r,uint32_t *saved){

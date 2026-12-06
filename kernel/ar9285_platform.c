@@ -1,10 +1,37 @@
 #include "ar9285_init.h"
 
-/* Unsupported platforms remain disabled. A board port supplies the strong
- * profile getter; this fallback deliberately contains no guessed RF values. */
-__attribute__((weak)) const ar9285_platform_profile *ar9285_platform_profile_get(void)
-{
+/* Trusted board ports provide an immutable catalogue. Unknown boards
+ * remain disabled: EEPROM identity is not proof of RF or DMA safety. */
+__attribute__((weak)) const ar9285_board_entry *ar9285_board_catalogue(unsigned *count){
+    if(count)*count=0;
     return 0;
+}
+const ar9285_platform_profile *ar9285_board_select(const ar9285_board_entry *entries,
+    unsigned count,uint32_t subsystem,const ar9285_info *b){
+    if(!entries||!count||count>256||!b||!subsystem||subsystem==UINT32_MAX||
+       b->revision!=2||(b->rf_silent&1u))return 0;
+    const ar9285_platform_profile *match=0;
+    for(unsigned i=0;i<count;i++){
+        const ar9285_board_entry *e=&entries[i];
+        const ar9285_platform_profile *p=&e->profile;
+        if(e->subsystem!=subsystem||e->revision!=b->revision||
+           e->eeprom_version!=b->version||
+           p->policy.regdomain[0]!=b->regdomain[0]||
+           p->policy.regdomain[1]!=b->regdomain[1])continue;
+        unsigned same=1;
+        for(unsigned k=0;k<6;k++)if(p->mac[k]!=b->mac[k])same=0;
+        if(!same)continue;
+        if(match||!p->attest||!p->board_setup||!p->verify)return 0;
+        match=p;
+    }
+    return match;
+}
+__attribute__((weak)) const ar9285_platform_profile *ar9285_platform_profile_get(void){
+    unsigned count=0;uint32_t subsystem;
+    const ar9285_info *b=ar9285_get_info();
+    if(!b||!ar9285_get_subsystem(&subsystem))return 0;
+    const ar9285_board_entry *entries=ar9285_board_catalogue(&count);
+    return ar9285_board_select(entries,count,subsystem,b);
 }
 
 static ar9285_power_policy effective;
