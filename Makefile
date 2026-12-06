@@ -173,3 +173,7 @@ endif
 # Rebuild when switching authenticated database configuration.
 .PHONY: regdb-config-force
 build/kernel/ar9285_regulatory.o: regdb-config-force
+
+.PHONY: download-regdb
+download-regdb:
+	python3 scripts/download-wireless-regdb.py --certificate "$(REGDB_CERT)" --output regulatory
