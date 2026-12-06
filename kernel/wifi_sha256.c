@@ -58,3 +58,41 @@ int wifi_kdf_sha256(const uint8_t *key,size_t kn,const uint8_t *label,size_t ln,
     for(unsigned i=1;n;i++){p[0]=i;p[1]=i>>8;wifi_hmac_sha256(key,kn,p,4+ln+cn,digest);size_t take=n<32?n:32;cp(out,digest,take);out+=take;n-=take;}
     wifi_secure_zero(p,sizeof p);wifi_secure_zero(digest,32);return 1;
 }
+
+/* 802.11r key hierarchy for the SHA-256 (256-bit PMK) suites only. */
+static void ft_hash(const uint8_t *p,size_t n,uint8_t out[32]){
+    sha256 s;init(&s);update(&s,p,n);finish(&s,out);
+}
+int wifi_ft_pmk_r0(const uint8_t xxkey[32],const uint8_t *ssid,size_t sn,
+    const uint8_t mdid[2],const uint8_t *r0kh,size_t rn,
+    const uint8_t s0kh[6],uint8_t pmk[32],uint8_t name[16]){
+    uint8_t ctx[90],derived[48],namebuf[22],hash[32];
+    if(pmk)wifi_secure_zero(pmk,32);
+    if(name)wifi_secure_zero(name,16);
+    if(!xxkey||!ssid||!sn||sn>32||!mdid||!r0kh||!rn||rn>48||!s0kh||!pmk||!name)return 0;
+    size_t n=0;ctx[n++]=(uint8_t)sn;cp(ctx+n,ssid,sn);n+=sn;
+    cp(ctx+n,mdid,2);n+=2;ctx[n++]=(uint8_t)rn;
+    cp(ctx+n,r0kh,rn);n+=rn;cp(ctx+n,s0kh,6);n+=6;
+    if(!wifi_kdf_sha256(xxkey,32,(const uint8_t *)"FT-R0",5,ctx,n,derived,48)){
+        wifi_secure_zero(ctx,sizeof ctx);wifi_secure_zero(derived,sizeof derived);return 0;
+    }
+    cp(namebuf,(const uint8_t *)"FT-R0N",6);cp(namebuf+6,derived+32,16);
+    ft_hash(namebuf,sizeof namebuf,hash);cp(pmk,derived,32);cp(name,hash,16);
+    wifi_secure_zero(ctx,sizeof ctx);wifi_secure_zero(derived,sizeof derived);
+    wifi_secure_zero(namebuf,sizeof namebuf);wifi_secure_zero(hash,sizeof hash);return 1;
+}
+int wifi_ft_pmk_r1(const uint8_t r0[32],const uint8_t r0name[16],
+    const uint8_t r1kh[6],const uint8_t s1kh[6],uint8_t pmk[32],uint8_t name[16]){
+    uint8_t ctx[12],namebuf[34],hash[32];
+    if(pmk)wifi_secure_zero(pmk,32);
+    if(name)wifi_secure_zero(name,16);
+    if(!r0||!r0name||!r1kh||!s1kh||!pmk||!name)return 0;
+    cp(ctx,r1kh,6);cp(ctx+6,s1kh,6);
+    if(!wifi_kdf_sha256(r0,32,(const uint8_t *)"FT-R1",5,ctx,sizeof ctx,pmk,32)){
+        wifi_secure_zero(ctx,sizeof ctx);return 0;
+    }
+    cp(namebuf,(const uint8_t *)"FT-R1N",6);cp(namebuf+6,r0name,16);
+    cp(namebuf+22,ctx,12);ft_hash(namebuf,sizeof namebuf,hash);cp(name,hash,16);
+    wifi_secure_zero(ctx,sizeof ctx);wifi_secure_zero(namebuf,sizeof namebuf);
+    wifi_secure_zero(hash,sizeof hash);return 1;
+}
