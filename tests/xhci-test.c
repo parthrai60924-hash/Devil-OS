@@ -2,8 +2,21 @@
 #include <assert.h>
 #include "../kernel/xhci.c"
 static unsigned reports,disconnects,frees;
-uint64_t memory_get_hhdm_offset(void){return 0;}
-uint64_t pmm_alloc_page(void){return 0;}
+enum { TEST_DMA_BASE=0x100000 };
+static _Alignas(4096) uint32_t test_pages[128][1024];
+static unsigned next_test_page;
+static int mock_usb;
+static unsigned mock_phase;
+static uint64_t mock_status_address;
+static int mock_status_pending;
+static const uint8_t alt_config[]={
+    9,2,34,0,1,1,0,0x80,50,
+    9,4,0,0,0,0xff,0,0,0,
+    9,4,0,1,1,0xff,0,0,0,
+    7,5,1,2,0,2,0
+};
+uint64_t memory_get_hhdm_offset(void){return (uint64_t)(uintptr_t)test_pages-TEST_DMA_BASE;}
+uint64_t pmm_alloc_page(void){if(next_test_page>=128)return 0;return TEST_DMA_BASE+(uint64_t)next_test_page++*4096;}
 void pmm_free_page(uint64_t p){assert(p);frees++;}
 volatile void *mmio_map_boot_window(uint64_t p,unsigned n){(void)p;(void)n;return 0;}
 unsigned pci_device_count(void){return 0;}
@@ -13,7 +26,39 @@ uint16_t pci_read_command(const pci_device_t *d){(void)d;return 0;}
 void pci_write_command(const pci_device_t *d,uint16_t v){(void)d;(void)v;}
 void serial_print(const char *s){(void)s;}
 uint64_t timer_get_ticks(void){return 0;} /* stalled scheduler PIT */
-uint64_t timer_monotonic_ticks(void){static uint64_t tick;return tick++;}
+static void mock_event(uint64_t address,unsigned type,unsigned slot,unsigned endpoint_id,unsigned code,unsigned remain){
+    volatile uint32_t *e=events+event_next*4;
+    e[0]=(uint32_t)address;e[1]=(uint32_t)(address>>32);e[2]=(code<<24)|remain;
+    e[3]=(type<<10)|(endpoint_id<<16)|(slot<<24)|event_cycle;
+}
+static void mock_usb_progress(void){
+    if(mock_status_pending){
+        mock_event(mock_status_address,32,1,1,1,0);mock_status_pending=0;mock_phase++;
+    }else if(mock_phase<2||mock_phase==3){
+        endpoint *p=&devices[1].ep[1];
+        unsigned length_trbs=mock_phase<2?3:2;
+        unsigned setup_index=(p->ring.next+15-length_trbs)%15;
+        volatile uint32_t *setup=p->ring.p+setup_index*4;
+        uint64_t request=(uint64_t)setup[0]|((uint64_t)setup[1]<<32);
+        unsigned req=(request>>8)&255,value=(request>>16)&65535,len=request>>48;
+        if(req==6&&value==0x200){
+            assert(len<=sizeof(alt_config));
+            for(unsigned i=0;i<len;i++)devices[1].buffer[i]=alt_config[i];
+        }
+        if(len){
+            mock_event(p->ring.phys+16*((setup_index+1)%15),32,1,1,13,0);
+            mock_status_address=p->ring.phys+16*((setup_index+2)%15);mock_status_pending=1;
+        }else{
+            mock_event(p->ring.phys+16*((setup_index+1)%15),32,1,1,1,0);mock_phase++;
+        }
+    }else if(mock_phase==2){
+        unsigned index=(commands.next+14)%15;
+        volatile uint32_t *trb=commands.p+index*4;
+        mock_event(commands.phys+16*index,33,trb[3]>>24,0,1,0);
+        mock_phase++;
+    }
+}
+uint64_t timer_monotonic_ticks(void){static uint64_t tick;if(mock_usb)mock_usb_progress();return tick++;}
 int usb_desktop_keyboard_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==35);assert(p&&n==8);reports++;return 1;}
 int usb_desktop_mouse_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==67);assert(p&&n==3);reports++;return 1;}
 void usb_desktop_disconnect_source(unsigned id){assert(id==35||id==67);disconnects++;}
@@ -94,5 +139,21 @@ int main(void){
     static const char label[]="DEVIL-XHCI-DISPOSABLE-WRITE-V1";
     for(unsigned i=0;i<sizeof(label)-1;i++)marker[i]=(uint8_t)label[i];
     assert(fixture_marker(marker));marker[511]=1;assert(!fixture_marker(marker));
+    /* Configure Endpoint context follows a selected alternate setting. */
+    host_failed=0;events=ev;event_phys=0xa000;event_next=0;event_cycle=1;
+    for(unsigned i=0;i<RING_SIZE*4;i++)ev[i]=0;
+    erdp_base=erdp;commands=(trb_ring){rings[0],0x1000,0,1};ring_link(&commands);
+    usb_slot *d=&devices[1];d->slot=1;d->active=1;d->speed=3;d->configuration=1;d->interface_seen[0]=1;
+    assert(alloc_dma(&d->input_phys,&d->input));assert(alloc_dma(&d->output_phys,&d->output));
+    volatile uint32_t *control_buffer;assert(alloc_dma(&d->control_phys,&control_buffer));d->buffer=(volatile uint8_t *)control_buffer;
+    assert(new_ring(&d->ep[1].ring));context_words=8;doorbells=db;
+    mock_usb=1;mock_phase=0;
+    assert(xhci_set_interface(1,0,1));
+    assert(d->interface_alt[0]==1&&d->ep[2].packet==512&&d->ep[2].kind==2&&d->ep[2].alternate==1);
+    assert((ictx(d,0)[1]&5u)==5u&&((ictx(d,1)[0]>>27)&31u)==2);
+    mock_phase=0;assert(!xhci_set_interface(1,0,7)); /* absent alternate setting */
+    mock_phase=0;assert(xhci_set_interface(1,0,0));
+    assert(d->interface_alt[0]==0&&!d->ep[2].packet&&((ictx(d,1)[0]>>27)&31u)==1);
+    mock_usb=0;
     return 0;
 }
