@@ -61,3 +61,14 @@ int ar9285_reg_apply(ar9285_power_policy *p,const ar9285_reg_country *db,unsigne
     }
     return p->local_channels!=0;
 }
+
+#ifdef DEVIL_EMBED_REGDB
+#include "verified_regdb.h"
+#endif
+int ar9285_reg_apply_verified(ar9285_power_policy *p,const char country[2],int indoor){
+#ifdef DEVIL_EMBED_REGDB
+    return ar9285_reg_apply(p,verified_regdb,VERIFIED_REGDB_COUNT,country,indoor);
+#else
+    return ar9285_reg_apply(p,0,0,country,indoor);
+#endif
+}
