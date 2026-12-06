@@ -86,6 +86,7 @@ typedef struct {
     uint16_t hub_seen;
     unsigned bot_in,bot_out,bot_ready;
     uint32_t bot_last_lba,bot_tag;
+    uint64_t bot_generation;
     uint64_t input_phys,output_phys,control_phys;
     volatile uint32_t *input,*output;
     volatile uint8_t *buffer;
@@ -97,7 +98,7 @@ static volatile uint32_t *events,*erdp_base,*doorbells,*dcbaa;
 static uint64_t event_phys;
 static unsigned event_next,event_cycle,context_words,slot_limit,host_failed;
 static uint8_t root_seen[256];
-static uint64_t topology_tick;
+static uint64_t topology_tick,storage_generation;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void clear_words(volatile uint32_t *p,unsigned n){for(unsigned i=0;i<n;i++)p[i]=0;}
 static int alloc_dma(uint64_t *phys,volatile uint32_t **virt){
@@ -520,13 +521,26 @@ static int probe_bot(usb_slot *d,unsigned out,unsigned in){
        bot_be32(cap+4)!=512||bot_be32(cap)==UINT32_MAX){
         d->bot_in=0;d->bot_out=0;return 0;
     }
-    d->bot_last_lba=bot_be32(cap);d->bot_ready=1;return 1;
+    if(storage_generation==UINT64_MAX){d->bot_in=0;d->bot_out=0;return 0;}
+    d->bot_last_lba=bot_be32(cap);d->bot_generation=++storage_generation;d->bot_ready=1;return 1;
 }
 int xhci_storage_capacity(unsigned slot,uint32_t *last_lba){
     if(!slot||slot>slot_limit||!last_lba||host_failed)return 0;
     usb_slot *d=&devices[slot];
     if(!d->active||d->failed||!d->bot_ready)return 0;
     *last_lba=d->bot_last_lba;return 1;
+}
+/* A mount handle cannot silently refer to a different device after replug. */
+int xhci_storage_identity(unsigned slot,uint64_t *generation,uint32_t *last_lba){
+    if(!generation||!xhci_storage_capacity(slot,last_lba)||!devices[slot].bot_generation)return 0;
+    *generation=devices[slot].bot_generation;return 1;
+}
+int xhci_storage_first(unsigned *slot,uint64_t *generation,uint32_t *last_lba){
+    if(!slot||!generation||!last_lba)return 0;
+    for(unsigned i=1;i<=slot_limit;i++){
+        if(xhci_storage_identity(i,generation,last_lba)){*slot=i;return 1;}
+    }
+    return 0;
 }
 int xhci_storage_read_sector(unsigned slot,uint32_t lba,void *sector){
     uint32_t last;

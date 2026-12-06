@@ -114,6 +114,7 @@ with tempfile.TemporaryDirectory() as td:
             wait_for("USB: xHCI SuperSpeed device configured.", 5)
             wait_for("USB: xHCI SuperSpeed read-only bulk inquiry verified.", 10)
             wait_for("USB: xHCI SuperSpeed fixture sector verified.", 10)
+            wait_for("USB: xHCI read-only block backend fixture verified.", 10)
             print("QEMU SuperSpeed enumeration, capacity and read-only sector test passed")
         if a.usb_multi or a.usb_hub:
             wait_for("USB: xHCI boot keyboard configured.", 5)

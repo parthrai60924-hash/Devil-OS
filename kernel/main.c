@@ -183,7 +183,22 @@ void kernel_main(void)
     }
     xhci_init(boot_option("xhci-test"));
     unsigned storage = boot_option("ahci-dvfs-test") ? BLOCK_AHCI_RW : boot_option("nvme-dvfs-test") ? BLOCK_NVME_RW : boot_option("ahci-ro") ? BLOCK_AHCI_RO : boot_option("nvme-ro") ? BLOCK_NVME_RO : BLOCK_ATA;
+    /* Explicit USB Test only: select read-only USB storage when present.
+     * Normal desktop boot continues to use its original disk backend. */
+    if(boot_option("xhci-test")){
+        unsigned slot;uint64_t generation;uint32_t last;
+        if(xhci_storage_first(&slot,&generation,&last))storage=BLOCK_USB_RO;
+    }
     block_device_select(storage);
+    if(storage==BLOCK_USB_RO&&block_device_present()){
+        uint16_t sector[256];
+        static const char marker[]="DEVIL-XHCI-READ-TEST";
+        if(block_device_read(0,sector)){
+            unsigned match=1;
+            for(unsigned i=0;i<sizeof(marker)-1;i++)if(((const uint8_t *)sector)[i]!=(uint8_t)marker[i])match=0;
+            if(match&&block_device_read_only())serial_print("USB: xHCI read-only block backend fixture verified.\r\n");
+        }
+    }
     if (storage != BLOCK_ATA) serial_print(!block_device_present()?"STORAGE: requested backend unavailable.\r\n":block_device_read_only()?"STORAGE: read-only backend ready.\r\n":"STORAGE: marked DVFS writable backend ready.\r\n");
     if(storage!=BLOCK_ATA&&block_device_present()){
         uint16_t sector[256];static const char marker[]="DEVILTEST";

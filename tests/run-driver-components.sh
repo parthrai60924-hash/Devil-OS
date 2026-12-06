@@ -121,3 +121,7 @@ echo "AMD/Intel CPU feature detection, guarded counter and CPPC policy fixtures 
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-s3-transaction-test.c kernel/acpi_s3_transaction.c kernel/acpi_s3.c kernel/acpi_s3_wake.S kernel/acpi_resume.c -o "$tmp/acpi-s3-transaction-test"
 "$tmp/acpi-s3-transaction-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/usb-block-test.c kernel/block_device.c -o "$tmp/usb-block-test"
+"$tmp/usb-block-test"
+echo "USB read-only block backend and stale mount rejection tests passed."
