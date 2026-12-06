@@ -827,6 +827,7 @@ void kernel_main(void)
     int prev_valid=0;
 
     for (;;) {
+        scheduler_background_poll();
         xhci_poll();
         char key = keyboard_poll();
 
