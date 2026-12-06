@@ -33,6 +33,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/ar9285_eeprom.o \
           build/kernel/ar9285_dma.o \
           build/kernel/wifi_crypto.o \
+          build/kernel/wifi_sha256.o \
+          build/kernel/wifi_sae_keys.o \
           build/kernel/wifi_aes.o \
           build/kernel/wifi_wpa2.o \
           build/kernel/random.o \

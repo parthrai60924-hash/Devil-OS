@@ -103,3 +103,22 @@ int wifi_ccm_decrypt(const uint8_t key[16],const uint8_t nonce[13],const uint8_t
     if(diff)wifi_secure_zero(out,n);
     return !diff;
 }
+
+/* RFC 4493 AES-CMAC for management integrity and AKM-specific MIC. */
+static void dbl(uint8_t b[16]){
+    unsigned msb=b[0]>>7;
+    for(unsigned i=0;i<15;i++)b[i]=(uint8_t)(b[i]<<1|b[i+1]>>7);
+    b[15]=(uint8_t)(b[15]<<1)^(0x87&(0u-msb));
+}
+int wifi_aes_cmac(const uint8_t key[16],const uint8_t *p,size_t n,uint8_t out[16]){
+    if(!key||(!p&&n)||!out||n>4096)return 0;
+    uint8_t k[176],subkey[16],mac[16],last[16];expand(key,k);
+    wifi_secure_zero(subkey,16);encrypt(k,subkey);dbl(subkey);
+    wifi_secure_zero(mac,16);
+    while(n>16){macblock(k,mac,p);p+=16;n-=16;}
+    wifi_secure_zero(last,16);cp(last,p,n);
+    if(n!=16){last[n]=0x80;dbl(subkey);}
+    for(unsigned i=0;i<16;i++)last[i]^=subkey[i];
+    macblock(k,mac,last);cp(out,mac,16);
+    wifi_secure_zero(k,sizeof k);wifi_secure_zero(subkey,16);wifi_secure_zero(mac,16);wifi_secure_zero(last,16);return 1;
+}
