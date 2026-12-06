@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include "cpu_power.h"
+#include "thermal_decode.h"
 static unsigned vendor=1,ready=1,msr=1,ext=8,features=(1u<<7)|(1u<<9)|(1u<<10),cppc=1,leaf6=0;
 static unsigned reads,writes,fail_id,write_fail,ignore_write;
 static uint64_t enabled=1,cap=0xc0804020u,request=0xa06030b0u;
@@ -66,6 +67,27 @@ int main(void){
     vendor=2;leaf6=1;c=cpu_power_capabilities();
     assert(!c.amd&&c.hwp&&c.est&&c.dts&&c.aperf_mperf&&!c.amd_cppc);
     assert(!cpu_enable_amd_cppc_auto()&&writes==3);
+    vendor=1;features=(1u<<7)|(1u<<9)|(1u<<10);leaf6=0;
+    request=0xa06030b0u;
+    assert(cpu_amd_read_cppc(&info));
+    unsigned target=0;
+    assert(cpu_amd_governor_target(&info,0,&target)&&target==48);
+    assert(cpu_amd_governor_target(&info,1000,&target)&&target==176);
+    assert(cpu_amd_governor_target(&info,500,&target)&&target==112);
+    assert(!cpu_amd_governor_target(&info,1001,&target)&&target==112);
+    assert(!cpu_amd_set_desired(47)&&!cpu_amd_set_desired(177));
+    assert(cpu_amd_governor_update(500)&&request==0xa07030b0u);
+    assert(cpu_amd_governor_update(0)&&request==0xa03030b0u);
+    assert(cpu_enable_amd_cppc_auto()&&request==0xa00030b0u);
+    assert(cpu_perf_ratio_percent(100,200,250,300,&target)&&target==150);
+    assert(cpu_perf_ratio_percent(UINT64_MAX-9,UINT64_MAX-9,9,9,&target)&&target==100);
+    assert(!cpu_perf_ratio_percent(0,10,10,10,&target)&&target==100);
+    assert(!cpu_perf_ratio_percent(100,100,1,200,&target));
+    int temp=123;
+    assert(amd_zen_tctl_decode(400u<<21,&temp)&&temp==50000);
+    assert(amd_zen_tctl_decode((400u<<21)|(1u<<19),&temp)&&temp==1000);
+    assert(!amd_zen_tctl_decode(UINT32_MAX,&temp)&&temp==1000);
+    assert(!amd_zen_tctl_decode(2047u<<21,&temp)&&temp==1000);
     vendor=0;assert(!cpu_power_capabilities().aperf_mperf);
     return 0;
 }
