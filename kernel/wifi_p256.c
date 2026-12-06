@@ -112,10 +112,13 @@ int wifi_p256_negate(const uint8_t *a,uint8_t *out){
 int wifi_p256_from_x(const uint8_t *in,unsigned odd,uint8_t *out){
     if(!out)return 0;
     num x,y,t,u;int ok=0;if(!in||odd>1)goto end;
-    decode(&x,in);if(!below(&x,&p))goto end;
+    decode(&x,in);unsigned canonical=below(&x,&p);
+    selectn(&x,&zero,&x,canonical);
     rhs(&t,&x);power(&y,&t,&sqrt_exp);sq(&u,&y);
     ok=(int)equal(&u,&t);sub(&u,&zero,&y);selectn(&y,&y,&u,(y.v[0]&1)^odd);
-    ok&=(int)((y.v[0]&1)==odd);if(ok){encode(out,&x);encode(out+32,&y);}
+    ok&=(int)((y.v[0]&1)==odd)&(int)canonical;
+    encode(out,&x);encode(out+32,&y);
+    {uint8_t mask=(uint8_t)(0u-(unsigned)ok);for(unsigned j=0;j<64;j++)out[j]&=mask;}
 end:
     if(!ok)wifi_secure_zero(out,64);wifi_secure_zero(&x,sizeof x);wifi_secure_zero(&y,sizeof y);wifi_secure_zero(&t,sizeof t);wifi_secure_zero(&u,sizeof u);return ok;
 }

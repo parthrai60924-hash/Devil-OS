@@ -4,7 +4,7 @@
 #include <stdint.h>
 /* Initial group-19 SAE payload exchange, excluding tokens, H2E negotiation
  * and retransmission. A reviewed constant-time crypto provider is required.
- * No provider is registered in the kernel, and no live SAE is enabled. */
+ * An experimental native legacy provider exists; no live SAE is enabled. */
 typedef struct {
     int (*prepare)(void *,const uint8_t *,size_t,const uint8_t [6],const uint8_t [6],uint8_t [96]);
     int (*derive)(void *,const uint8_t [96],uint8_t [32],uint8_t [32]);

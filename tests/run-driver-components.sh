@@ -60,3 +60,6 @@ echo "Synthetic WPA3 protected link activation and authenticated disconnect test
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-p256-native-test.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c -lcrypto -o "$tmp/p256-native-test"
 "$tmp/p256-native-test"
 echo "Native P-256 scalar multiplication, point addition, decompression and order arithmetic reference tests passed."
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-sae-native-test.c kernel/wifi_sae_native.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_sha256.c kernel/wifi_crypto.c -lcrypto -o "$tmp/sae-native-test"
+"$tmp/sae-native-test"
+echo "Native SAE legacy group-19 exchange against OpenSSL reference, wrong-password and entropy failure tests passed."
