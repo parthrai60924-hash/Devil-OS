@@ -21,4 +21,17 @@ int cpu_amd_set_desired(unsigned desired);
 int cpu_amd_governor_target(const cpu_amd_cppc_info *,unsigned pressure,unsigned *);
 int cpu_amd_governor_update(unsigned pressure);
 int cpu_perf_ratio_percent(uint64_t,uint64_t,uint64_t,uint64_t,unsigned *);
+/* Legacy AMD hardware P-states: current logical CPU, firmware-defined
+ * enabled states only. No definition, voltage, boost or limit writes. */
+int cpu_amd_legacy_bounds(unsigned *fastest,unsigned *slowest);
+int cpu_amd_legacy_switch(unsigned state,unsigned poll_limit);
+enum {CPU_POLICY_NONE=0,CPU_POLICY_AMD_CPPC=1,CPU_POLICY_INTEL_HWP=2,CPU_POLICY_AMD_LEGACY=3};
+typedef struct {unsigned kind,apic_id,desired;} cpu_power_saved_policy;
+/* Save and restore the requested performance on the same logical CPU.
+ * Restoration revalidates live firmware limits; never restores stale limits. */
+int cpu_power_policy_save(cpu_power_saved_policy *);
+int cpu_power_policy_restore(const cpu_power_saved_policy *);
+/* Registry-compatible hooks. Context must be a retained cpu_power_saved_policy. */
+int cpu_power_policy_suspend(void *);
+int cpu_power_policy_resume(void *);
 #endif
