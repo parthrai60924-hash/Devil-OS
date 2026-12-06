@@ -48,6 +48,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \
           build/kernel/ar9285_reset.o \
+          build/kernel/ar9285_cal.o \
           build/kernel/ar9285_eeprom.o \
           build/kernel/ar9285_dma.o \
           build/kernel/wifi_crypto.o \
