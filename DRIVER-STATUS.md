@@ -12,7 +12,7 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | HDA | QEMU capture DMA (silent virtual source) | Real microphone, codec routing breadth |
 | ACPI | Limited static S5 and reset code | Sleep/resume, AML methods, physical verification |
 | SMBus | Intel ICH9/10 byte and word reads | General controller and device support |
-| CPU power | Guarded Intel HWP policy, counters | Physical validation, AMD support |
+| CPU power | Guarded Intel HWP; AMD feature detection, counters, P-state readback and opt-in firmware-enabled CPPC autonomous request (CI pending) | Physical validation, shared-memory CPPC, SMP policy, legacy switching and dynamic governor |
 | Thermal | Guarded Intel DTS | Physical validation, AMD support |
 | Battery | Smart Battery SMBus, opt-in taskbar | ACPI EC/control-method batteries |
 | Touchpad | Opt-in Synaptics PS/2 absolute packets | I2C-HID, multitouch and physical verification |

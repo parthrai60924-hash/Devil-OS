@@ -114,3 +114,7 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-region-test.c kernel/aml.c -o "$tmp/aml-region-test"
 "$tmp/aml-region-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DCPU_POWER_TEST -Ikernel tests/cpu-power-test.c kernel/cpu_power.c kernel/thermal_decode.c -o "$tmp/cpu-power-test"
+"$tmp/cpu-power-test"
+echo "AMD/Intel CPU feature detection, guarded counter and CPPC policy fixtures passed (not hardware tests)."

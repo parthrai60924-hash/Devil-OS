@@ -76,7 +76,7 @@ isr_common:
     movq 128(%r12), %rsi
     movq 136(%r12), %rdx
 
-    /* Only recover a GP(0) at our exact guarded RDMSR instruction. */
+    /* Only recover GP(0) at our exact guarded RDMSR/WRMSR instructions. */
     cmpq $13, %rdi
     jne 1f
     testq %rsi, %rsi
@@ -191,6 +191,13 @@ x86_read_msr_safe:
 .global x86_write_hwp_request_safe
 x86_write_hwp_request_safe:
     movl $0x774, %ecx
+    jmp .Lsafe_wrmsr_value
+
+/* Same fault fixup, fixed AMD CPPC request MSR (not a general writer). */
+.global x86_write_amd_cppc_request_safe
+x86_write_amd_cppc_request_safe:
+    movl $0xc00102b3, %ecx
+.Lsafe_wrmsr_value:
     movl %edi, %eax
     movq %rdi, %rdx
     shrq $32, %rdx

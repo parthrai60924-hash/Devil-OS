@@ -154,7 +154,25 @@ void kernel_main(void)
 
     platform_acpi_init();
     if(boot_option("ar9285-probe"))ar9285_probe();
-    if(boot_option("power-test")) serial_print(cpu_enable_hwp_auto()?"CPU: Intel HWP autonomous policy active.\r\n":"CPU: Intel HWP autonomous policy unavailable.\r\n");
+    cpu_power_caps power=cpu_power_capabilities();
+    if(power.amd){
+        serial_print("CPU: AMD power-management path.\r\n");
+        unsigned state;
+        cpu_amd_cppc_info info;
+        uint64_t actual,reference;
+        if(cpu_amd_read_pstate(&state)){
+            serial_print("CPU: AMD current P-state: ");print_number(state);serial_print("\r\n");
+        }
+        if(cpu_amd_read_cppc(&info)){
+            serial_print("CPU: AMD CPPC firmware limits: ");print_number(info.min);
+            serial_print("-");print_number(info.max);serial_print("\r\n");
+        }
+        if(cpu_read_perf_counters(&actual,&reference))
+            serial_print("CPU: AMD performance counters readable.\r\n");
+        if(boot_option("power-test"))
+            serial_print(cpu_enable_amd_cppc_auto()?"CPU: AMD CPPC autonomous request verified.\r\n":"CPU: AMD CPPC autonomous request unavailable.\r\n");
+    }else if(boot_option("power-test"))
+        serial_print(cpu_enable_hwp_auto()?"CPU: Intel HWP autonomous policy active.\r\n":"CPU: Intel HWP autonomous policy unavailable.\r\n");
     if (ehci_probe()) serial_print("USB: EHCI root port inventory available.\r\n");
     if(boot_option("ehci-test"))ehci_descriptor_test();
     int temp;

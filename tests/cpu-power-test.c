@@ -1,0 +1,71 @@
+#include <assert.h>
+#include <stdint.h>
+#include "cpu_power.h"
+static unsigned vendor=1,ready=1,msr=1,ext=8,features=(1u<<7)|(1u<<9)|(1u<<10),cppc=1,leaf6=0;
+static unsigned reads,writes,fail_id,write_fail,ignore_write;
+static uint64_t enabled=1,cap=0xc0804020u,request=0xa06030b0u;
+void cpu_power_test_cpuid(uint32_t leaf,uint32_t *a,uint32_t *b,uint32_t *c,uint32_t *d){
+    *a=*b=*c=*d=0;
+    switch(leaf){
+    case 0:*a=6;if(vendor==1){*b=0x68747541;*d=0x69746e65;*c=0x444d4163;}
+        if(vendor==2){*b=0x756e6547;*d=0x49656e69;*c=0x6c65746e;}break;
+    case 1:*d=msr<<5;*c=1u<<7;break;
+    case 6:*c=leaf6;*a=0x81;break;
+    case 0x80000000:*a=0x80000000u+ext;break;
+    case 0x80000007:assert(ext>=7);*d=features;break;
+    case 0x80000008:assert(ext>=8);*b=cppc<<27;break;
+    }
+}
+int interrupts_is_ready(void){return ready;}
+int x86_read_msr_safe(uint32_t id,uint64_t *out){
+    reads++;
+    if(id==fail_id)return 0;
+    switch(id){
+    case 0xc00102b0:*out=cap;return 1;
+    case 0xc00102b1:*out=enabled;return 1;
+    case 0xc00102b3:*out=request;return 1;
+    case 0xc0010063:*out=3;return 1;
+    case 0xc00000e8:case 0xe8:*out=200;return 1;
+    case 0xc00000e7:case 0xe7:*out=100;return 1;
+    default:return 0;
+    }
+}
+int x86_write_hwp_request_safe(uint64_t v){(void)v;assert(0);return 0;}
+int x86_write_amd_cppc_request_safe(uint64_t v){
+    writes++;if(write_fail)return 0;if(!ignore_write)request=v;return 1;
+}
+int main(void){
+    cpu_power_caps c=cpu_power_capabilities();
+    assert(c.amd&&c.amd_cppc&&c.amd_pstate&&c.amd_boost&&c.aperf_mperf&&!c.hwp&&!c.dts);
+    uint64_t a=0,r=0;unsigned state=0;cpu_amd_cppc_info info={0};
+    assert(cpu_read_perf_counters(&a,&r)&&a==200&&r==100);
+    assert(cpu_amd_read_pstate(&state)&&state==3);
+    assert(cpu_amd_read_cppc(&info)&&info.lowest==32&&info.highest==192&&info.min==48&&info.max==176&&info.desired==96&&info.epp==160);
+    assert(!cpu_temperature_celsius(0));
+    assert(cpu_enable_amd_cppc_auto()&&request==0xa00030b0u&&writes==1);
+    assert(cpu_enable_amd_cppc_auto()&&writes==1);
+    request=0xa06030b0u;enabled=0;
+    assert(!cpu_enable_amd_cppc_auto()&&writes==1);
+    enabled=1;request=0xa06010b0u;
+    assert(!cpu_enable_amd_cppc_auto()&&writes==1);
+    request=0xa06030b0u;fail_id=0xc00102b0u;
+    assert(!cpu_enable_amd_cppc_auto()&&writes==1);
+    fail_id=0;write_fail=1;
+    assert(!cpu_enable_amd_cppc_auto()&&writes==2);
+    write_fail=0;ignore_write=1;
+    assert(!cpu_enable_amd_cppc_auto()&&writes==3);
+    ignore_write=0;ready=0;unsigned before=reads;
+    assert(!cpu_amd_read_cppc(&info)&&!cpu_read_perf_counters(&a,&r)&&reads==before);
+    ready=1;fail_id=0xc00000e7u;
+    assert(cpu_read_perf_counters(&a,&r)&&a==200&&r==100);
+    fail_id=0xe7;features=0;leaf6=1;a=9;r=8;
+    assert(!cpu_read_perf_counters(&a,&r)&&a==9&&r==8);
+    fail_id=0;ext=6;leaf6=0;
+    c=cpu_power_capabilities();assert(c.amd&&!c.amd_cppc&&!c.amd_pstate&&!c.aperf_mperf);
+    ext=8;msr=0;assert(!cpu_enable_amd_cppc_auto());msr=1;
+    vendor=2;leaf6=1;c=cpu_power_capabilities();
+    assert(!c.amd&&c.hwp&&c.est&&c.dts&&c.aperf_mperf&&!c.amd_cppc);
+    assert(!cpu_enable_amd_cppc_auto()&&writes==3);
+    vendor=0;assert(!cpu_power_capabilities().aperf_mperf);
+    return 0;
+}
