@@ -196,6 +196,7 @@ static void power_ap_entry(struct limine_mp_info *cpu){
     /* Disable AP-local timer and interrupt sources; only mailbox IPIs wake AP. */
     power_lapic[0x320/4]|=1u<<16;
     power_lapic[0x350/4]|=1u<<16;
+    power_lapic[0x360/4]|=1u<<16;
     if(max_lvt>=3)power_lapic[0x370/4]|=1u<<16;
     if(max_lvt>=4)power_lapic[0x340/4]|=1u<<16;
     if(max_lvt>=5)power_lapic[0x330/4]|=1u<<16;
@@ -254,24 +255,33 @@ static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applie
     for(unsigned i=0;i<power_ap_count;i++){
         if(!__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE))continue;
         unsigned seq=__atomic_load_n(&power_ap[i].seq,__ATOMIC_RELAXED);
-        if(__atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)!=seq)continue;
+        if(__atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)!=seq){
+            /* Re-notify an outstanding request without replacing its data. */
+            power_send_ipi(power_ap[i].lapic);
+            continue;
+        }
         power_ap[i].command=cmd;power_ap[i].pressure=pressure;
         sent[i]=seq+1;
         if(!sent[i])sent[i]=1;
         __atomic_store_n(&power_ap[i].seq,sent[i],__ATOMIC_RELEASE);
         if(!power_send_ipi(power_ap[i].lapic))sent[i]=0;
     }
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned tries=0;tries<10000000;tries++){
         unsigned pending=0;
         for(unsigned i=0;i<power_ap_count;i++)if(sent[i]&&
             __atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)!=sent[i])pending++;
-        if(!pending||timer_get_ticks()-start>=200)break;
+        if(!pending||timer_monotonic_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
     for(unsigned i=0;i<power_ap_count;i++)if(sent[i]&&
         __atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)==sent[i]){
         good++;*applied+=power_ap[i].policy;
+        if(power_ap[i].ratio_valid){
+            serial_print("CPU: AP ");print_number(power_ap[i].lapic);
+            serial_print(" effective/reference percent: ");print_number(power_ap[i].ratio);
+            serial_print("\r\n");
+        }
     }
     return good;
 }
@@ -279,7 +289,10 @@ static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
     uint64_t apic;
     if(!mp||!mp->cpus||(mp->flags&1)||!x86_read_msr_safe(0x1b,&apic)||
-       (apic&0xc00)!=0x800)return;
+       (apic&0xc00)!=0x800){
+        serial_print("CPU: AP power service unavailable (requires xAPIC and Limine MP).\r\n");
+        return;
+    }
     power_lapic=mmio_map_boot_window(apic&UINT64_C(0xffffff000),4096);
     if(!power_lapic)return;
     struct __attribute__((packed)){uint16_t limit;uint64_t base;} bsp_idt;
@@ -305,7 +318,7 @@ static void power_mp_probe(void){
     for(unsigned tries=0;tries<10000000;tries++){
         unsigned ready=0;
         for(unsigned i=0;i<n;i++)ready+=__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE);
-        if(ready==n||timer_get_ticks()-start>=200)break;
+        if(ready==n||timer_monotonic_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
     unsigned ready=0,amd=0,applied=0;
