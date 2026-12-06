@@ -29,6 +29,7 @@ extern void timer_init_mp(void);
 #include "ehci.h"
 #include "ar9285.h"
 #include "cpu_power.h"
+#include "acpi_power.h"
 #include "thermal_decode.h"
 #include "mmio.h"
 
@@ -427,9 +428,23 @@ void kernel_main(void)
     cpu_power_caps power=cpu_power_capabilities();
     int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test")||boot_option("power-mp-governor-test"));
     int power_governor=power.amd&&(boot_option("power-governor-test")||boot_option("power-mp-governor-test"));
+    static acpi_cppc shared_cppc;
     if(power.amd){
         serial_print("CPU: AMD power-management path.\r\n");
         if(power_monitor)report_amd_tctl();
+        /* The direct shared-memory fallback is opt-in and matched to the
+         * boot CPU's ACPI Processor ID; never guess a firmware namespace. */
+        if(power_monitor&&!power.amd_cppc&&power_mp.response&&power_mp.response->cpus){
+            struct limine_mp_response *mp=power_mp.response;
+            for(uint64_t i=0;i<mp->cpu_count;i++){
+                struct limine_mp_info *p=mp->cpus[i];
+                if(p&&p->lapic_id==mp->bsp_lapic_id){
+                    if(acpi_power_cppc_open(p->processor_id,&shared_cppc))
+                        serial_print("CPU: ACPI direct shared-memory CPPC available.\r\n");
+                    break;
+                }
+            }
+        }
         if(boot_option("power-mp-test")||boot_option("power-mp-governor-test"))power_mp_probe();
         unsigned state;
         cpu_amd_cppc_info info;
@@ -588,7 +603,13 @@ void kernel_main(void)
             if(power_governor){
                 if(ticks-last_input_tick<200)pressure=1000;
                 else pressure=pressure>250?pressure-250:0;
-                if(!cpu_amd_governor_update(pressure)){
+                int updated;
+                if(shared_cppc.ready){
+                    acpi_cppc_info info;
+                    updated=acpi_cppc_read(&shared_cppc,&info)&&
+                        acpi_cppc_set_desired(&shared_cppc,info.min+(uint32_t)(((uint64_t)(info.max-info.min)*pressure+500)/1000));
+                }else updated=cpu_amd_governor_update(pressure);
+                if(!updated){
                     power_governor=0;
                     serial_print("CPU: experimental governor stopped: policy unavailable.\r\n");
                 }
