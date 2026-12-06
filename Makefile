@@ -157,3 +157,19 @@ build/kernel/acpi_s3_wake.o: kernel/acpi_s3_wake.S
 build/kernel/acpi_cpu_context.o: kernel/acpi_cpu_context.S
 	mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
+
+# Optional authenticated database. The certificate must be independently trusted.
+REGDB ?= regulatory/regulatory.db
+REGDB_SIG ?= regulatory/regulatory.db.p7s
+REGDB_CERT ?= regulatory/trusted-signer.pem
+ifeq ($(WITH_REGDB),1)
+CFLAGS += -DDEVIL_EMBED_REGDB -Ibuild/generated
+build/kernel/ar9285_regulatory.o: build/generated/verified_regdb.h
+.PHONY: regdb-force
+build/generated/verified_regdb.h: regdb-force $(REGDB) $(REGDB_SIG) $(REGDB_CERT) scripts/import-wireless-regdb.py
+	mkdir -p $(dir $@)
+	python3 scripts/import-wireless-regdb.py "$(REGDB)" "$(REGDB_SIG)" "$(REGDB_CERT)" "$@"
+endif
+# Rebuild when switching authenticated database configuration.
+.PHONY: regdb-config-force
+build/kernel/ar9285_regulatory.o: regdb-config-force
