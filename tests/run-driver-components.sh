@@ -80,3 +80,10 @@ echo "WPA3 group rekey and protected SA Query component tests passed."
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-aml-sleep-test.c kernel/aml.c kernel/acpi_sleep.c -o "$tmp/acpi-aml-sleep-test"
 "$tmp/acpi-aml-sleep-test"
+
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-aml-sleep-test.c kernel/aml.c kernel/acpi_sleep.c -o "$tmp/acpi-aml-sleep-test"
+"$tmp/acpi-aml-sleep-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-pairwise-test.c kernel/wifi_wpa3_pairwise.c kernel/wifi_wpa3_link.c kernel/wifi_link.c kernel/wifi_ccmp.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c kernel/random.c -lcrypto -o "$tmp/wpa3-pairwise-test"
+"$tmp/wpa3-pairwise-test"
+echo "WPA3 pairwise rekey and duplicate handshake replay-counter preservation tests passed."

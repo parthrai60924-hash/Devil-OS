@@ -16,7 +16,7 @@ int wifi_wpa3_begin_nonce(wifi_wpa3 *s,wifi_sae_session *a,const uint8_t nonce[3
     wifi_wpa3_clear(s);
     cp(s->sta,a->own_mac,6);cp(s->ap,a->peer_mac,6);
     if(!wifi_sae_export(a,s->pmk,s->pmkid)){wifi_wpa3_clear(s);return 0;}
-    cp(s->snonce,nonce,32);s->state=1;return 1;
+    cp(s->snonce,nonce,32);s->state=1;s->pmk_valid=1;return 1;
 }
 int wifi_wpa3_begin(wifi_wpa3 *s,wifi_sae_session *a){
     uint8_t nonce[32];if(!s||!a)return 0;
@@ -71,23 +71,24 @@ end:
 size_t wifi_wpa3_step(wifi_wpa3 *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
     if(!s||!in||!out||in==out||n<99||n>619||in[0]<1||in[0]>3||in[1]!=3||in[4]!=2||be16(in+2)!=n-4||be16(in+97)!=n-99||be16(in+7)!=16)return 0;
     unsigned flags=be16(in+5);uint64_t replay=be64(in+9);
-    if(s->state==1&&flags==0x0088&&nonzero(in+17,32)&&!eq(in+17,s->snonce,32)){
+    if((s->state==1||(s->state==2&&replay==s->replay&&eq(in+17,s->anonce,32)))&&flags==0x0088&&nonzero(in+17,32)&&!eq(in+17,s->snonce,32)){
         /* Accept an empty M1 or a single correctly matching PMKID KDE. */
         if(n!=99&&(n!=121||in[99]!=221||in[100]!=20||in[101]!=0||in[102]!=15||in[103]!=172||in[104]!=4||!eq(in+105,s->pmkid,16)))return 0;
         if(cap<99+sizeof rsn)return 0;
         cp(s->anonce,in+17,32);s->replay=replay;if(!ptk(s))return 0;
         size_t r=reply(s,out,cap,in,1);if(r)s->state=2;return r;
     }
+    if(s->state==3&&flags==0x13c8&&replay==s->replay&&eq(in+81,s->last_m3,16)&&mic(s,in,n))return reply(s,out,cap,in,0);
     if(s->state!=2||flags!=0x13c8||replay<=s->replay||!eq(in+17,s->anonce,32)||cap<99||
        in[71]||in[72]||!mic(s,in,n))return 0;
     uint8_t data[512];size_t r=0;
     if(wifi_aes_unwrap(s->ptk+16,in+99,n-99,data,sizeof data)&&keys(s,data,n-107)){
         r=reply(s,out,cap,in,0);
-        if(r){s->replay=replay;s->group_rsc=le48(in+65);s->state=3;wifi_secure_zero(s->pmk,32);}
+        if(r){s->replay=replay;s->group_rsc=le48(in+65);s->state=3;cp(s->last_m3,in+81,16);}
     }
     wifi_secure_zero(data,sizeof data);return r;
 }
 int wifi_wpa3_install_bip(wifi_wpa3 *s,wifi_bip *b,int sent){
     if(!s||s->state!=3||!sent||!b||!wifi_bip_install(b,s->igtk,s->igtk_id,s->ipn))return 0;
-    wifi_secure_zero(s->igtk,16);s->state=4;return 1;
+    wifi_secure_zero(s->igtk,16);wifi_secure_zero(s->pmk,32);s->pmk_valid=0;s->state=4;return 1;
 }

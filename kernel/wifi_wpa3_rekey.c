@@ -25,7 +25,7 @@ static int parse(const uint8_t *p,size_t n,uint8_t *gtk,unsigned *gi,uint8_t *ig
     return seen==3;
 }
 size_t wifi_wpa3_group_rekey(wifi_wpa3_link *l,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
-    if(!l||!l->active||!l->data.ready||!l->data.group.valid||!l->bip.valid||!in||!out||out==in||n<123||n>619||cap<99||
+    if(!l||!l->active||l->pending.state||!l->data.ready||!l->data.group.valid||!l->bip.valid||!in||!out||out==in||n<123||n>619||cap<99||
        in[0]<1||in[0]>3||in[1]!=3||in[4]!=2||be16(in+2)!=n-4||be16(in+97)!=n-99||be16(in+5)!=0x1380||
        (be16(in+7)!=0&&be16(in+7)!=16)||in[71]||in[72])return 0;
     uint64_t r=be64(in+9);if(r<l->rekey_replay)return 0;
@@ -44,7 +44,7 @@ size_t wifi_wpa3_group_rekey(wifi_wpa3_link *l,const uint8_t *in,size_t n,uint8_
         if(!samei&&!wifi_bip_install(&l->bip,igtk,ii,ipn)){wifi_wpa3_link_clear(l);goto end;}
         if(sameg&&le48(in+65)>l->data.group.rx_pn)l->data.group.rx_pn=le48(in+65);
         if(samei&&ipn>l->bip.ipn)l->bip.ipn=ipn;
-        l->rekey_replay=r;l->group_seen=1;cp(l->last_group_mic,tag,16);
+        l->rekey_replay=r;l->group_seen=1;l->pairwise_seen=0;cp(l->last_group_mic,tag,16);
     }
     wifi_secure_zero(out,99);out[0]=in[0];out[1]=3;out[3]=95;out[4]=2;out[5]=3;cp(out+9,in+9,8);
     if(wifi_aes_cmac(l->kck,out,99,tag)){cp(out+81,tag,16);result=99;}

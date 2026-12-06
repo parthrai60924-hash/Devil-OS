@@ -16,6 +16,11 @@ int wifi_wpa3_link_activate(wifi_wpa3_link *l,wifi_wpa3 *w,int sent){
     }
     for(unsigned i=0;i<16;i++){l->kck[i]=w->ptk[i];l->kek[i]=w->ptk[16+i];}
     l->rekey_replay=w->replay;
+    if(w->pmk_valid){
+        for(unsigned i=0;i<32;i++){l->pmk[i]=w->pmk[i];l->previous_snonce[i]=w->snonce[i];}
+        for(unsigned i=0;i<16;i++){l->pmkid[i]=w->pmkid[i];l->last_pairwise_mic[i]=w->last_m3[i];}
+        l->pmk_valid=1;l->pairwise_seen=1;
+    }
     wifi_wpa3_clear(w);l->active=1;l->data.ready=1;return 1;
 }
 /* Only deauth/disassoc. Returns 1 on authenticated disconnect; all other
