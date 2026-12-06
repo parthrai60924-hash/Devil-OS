@@ -23,4 +23,6 @@ const char *platform_acpi_line(unsigned index);
 unsigned platform_local_apics(void);
 unsigned platform_ioapics(void);
 
+/* Only return a mapped, firmware-reserved ACPI NVS range; never usable RAM. */
+volatile void *memory_acpi_nvs(uint64_t physical,unsigned bytes);
 #endif
