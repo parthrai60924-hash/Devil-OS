@@ -171,3 +171,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-regulatory-test.c kernel/ar9285_regulatory.c -o "$tmp/ar9285-regulatory-test"
 "$tmp/ar9285-regulatory-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-power-test.c kernel/ar9285_power.c kernel/ar9285_regulatory.c -o "$tmp/ar9285-power-test"
+"$tmp/ar9285-power-test"
