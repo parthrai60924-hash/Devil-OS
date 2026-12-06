@@ -28,6 +28,7 @@
 #include "ehci.h"
 #include "ar9285.h"
 #include "cpu_power.h"
+#include "thermal_decode.h"
 
 __attribute__((used, section(".requests_start")))
 static volatile uint64_t request_start_marker[4] = {
@@ -87,6 +88,113 @@ static int boot_option(const char *option)
     unsigned i=0;
     while(option[i] && command[i]==option[i]) i++;
     return !option[i] && !command[i];
+}
+
+/* SMN index selection is confined to this documented temperature register.
+ * No SMN data writes. Only the BSP touches PCI configuration ports. */
+static void power_out32(uint16_t port,uint32_t v){
+    __asm__ volatile("outl %0,%w1"::"a"(v),"Nd"(port):"memory");
+}
+static uint32_t power_in32(uint16_t port){
+    uint32_t v;__asm__ volatile("inl %w1,%0":"=a"(v):"Nd"(port):"memory");return v;
+}
+static int amd_package_tctl(int *out){
+    uint32_t a,b,c,d;
+    __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(1),"c"(0));
+    if(c&(1u<<31))return 0; /* no indirect accesses on a virtual CPU */
+    unsigned family=(a>>8)&15;
+    if(family==15)family+=(a>>20)&255;
+    if(family!=0x17&&family!=0x19)return 0;
+    const pci_device_t *root=0;
+    for(unsigned i=0;i<pci_device_count();i++){
+        const pci_device_t *p=pci_device_get(i);
+        if(!p||p->bus||p->slot||p->function||p->vendor_id!=0x1022||
+           p->class_code!=6||p->subclass!=0)continue;
+        switch(p->device_id){
+            case 0x1450:case 0x15d0:case 0x1480:case 0x1630:
+            case 0x14b5:case 0x14d8:root=p;break;
+        }
+    }
+    if(!root)return 0;
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli":"=r"(flags)::"memory");
+    uint32_t old_address=power_in32(0xcf8);
+    power_out32(0xcf8,0x80000060u);
+    uint32_t old_index=power_in32(0xcfc);
+    uint32_t raw=UINT32_MAX;
+    if(old_index!=UINT32_MAX){
+        power_out32(0xcfc,0x00059800u);
+        power_out32(0xcf8,0x80000064u);
+        raw=power_in32(0xcfc);
+        power_out32(0xcf8,0x80000060u);
+        power_out32(0xcfc,old_index);
+    }
+    power_out32(0xcf8,old_address);
+    if(flags&(1u<<9))__asm__ volatile("sti":::"memory");
+    return amd_zen_tctl_decode(raw,out);
+}
+static void report_amd_tctl(void){
+    int t;
+    if(!amd_package_tctl(&t))return;
+    serial_print("CPU: AMD package Tctl: ");
+    if(t<0){serial_write_char('-');t=-t;}
+    print_number((unsigned)t/1000);serial_print(" C (control temperature)\r\n");
+}
+
+/* Opt-in AP-local power inventory. APs never join the BSP scheduler,
+ * touch PCI or use the serial driver. Their stacks remain reserved. */
+__attribute__((used, section(".requests")))
+static volatile struct limine_mp_request power_mp={
+    .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=0
+};
+enum {POWER_AP_MAX=64};
+static struct __attribute__((packed)){uint16_t limit;uint64_t base;} power_ap_idt;
+static uint16_t power_ap_cs;
+static struct {unsigned done,amd,cppc,counters,policy;} power_ap[POWER_AP_MAX];
+static void power_ap_entry(struct limine_mp_info *cpu){
+    __asm__ volatile("cli":::"memory");
+    unsigned i=(unsigned)cpu->extra_argument;
+    uint16_t cs;__asm__ volatile("mov %%cs,%0":"=r"(cs));
+    if(i<POWER_AP_MAX){
+        if(cs==power_ap_cs){
+            __asm__ volatile("lidt %0"::"m"(power_ap_idt):"memory");
+            cpu_power_caps caps=cpu_power_capabilities();
+            uint64_t a,r;
+            power_ap[i].amd=caps.amd;
+            power_ap[i].cppc=caps.amd_cppc;
+            power_ap[i].counters=cpu_read_perf_counters(&a,&r);
+            if(caps.amd_cppc)power_ap[i].policy=cpu_enable_amd_cppc_auto();
+        }
+        __atomic_store_n(&power_ap[i].done,1,__ATOMIC_RELEASE);
+    }
+    for(;;)__asm__ volatile("cli; hlt":::"memory");
+}
+static void power_mp_probe(void){
+    struct limine_mp_response *mp=power_mp.response;
+    if(!mp||!mp->cpus)return;
+    __asm__ volatile("sidt %0":"=m"(power_ap_idt));
+    __asm__ volatile("mov %%cs,%0":"=r"(power_ap_cs));
+    unsigned n=0;
+    for(uint64_t i=0;i<mp->cpu_count&&n<POWER_AP_MAX;i++){
+        struct limine_mp_info *cpu=mp->cpus[i];
+        if(!cpu||cpu->lapic_id==mp->bsp_lapic_id)continue;
+        cpu->extra_argument=n++;
+        __atomic_store_n(&cpu->goto_address,power_ap_entry,__ATOMIC_RELEASE);
+    }
+    uint64_t start=timer_get_ticks();
+    for(unsigned tries=0;tries<5000000;tries++){
+        unsigned done=0;
+        for(unsigned i=0;i<n;i++)done+=__atomic_load_n(&power_ap[i].done,__ATOMIC_ACQUIRE);
+        if(done==n||timer_get_ticks()-start>=100)break;
+        __asm__ volatile("pause");
+    }
+    unsigned done=0,amd=0,policy=0;
+    for(unsigned i=0;i<n;i++)if(__atomic_load_n(&power_ap[i].done,__ATOMIC_ACQUIRE)){
+        done++;amd+=power_ap[i].amd;policy+=power_ap[i].policy;
+    }
+    serial_print("CPU: AP power probes completed: ");print_number(done);
+    serial_print("/");print_number(n);serial_print(" AMD: ");print_number(amd);
+    serial_print(" CPPC requests verified: ");print_number(policy);serial_print("\r\n");
 }
 
 /* Give the artwork time to be seen, even if no timer ticks arrive. */
@@ -155,8 +263,12 @@ void kernel_main(void)
     platform_acpi_init();
     if(boot_option("ar9285-probe"))ar9285_probe();
     cpu_power_caps power=cpu_power_capabilities();
+    int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test"));
+    int power_governor=power.amd&&boot_option("power-governor-test");
     if(power.amd){
         serial_print("CPU: AMD power-management path.\r\n");
+        if(power_monitor)report_amd_tctl();
+        if(boot_option("power-mp-test"))power_mp_probe();
         unsigned state;
         cpu_amd_cppc_info info;
         uint64_t actual,reference;
@@ -273,6 +385,9 @@ void kernel_main(void)
 
     gui_draw();
     serial_print("Desktop displayed.\r\n");
+    uint64_t last_input_tick=timer_get_ticks(),prev_a=0,prev_r=0;
+    unsigned pressure=500;
+    int prev_valid=0;
 
     for (;;) {
         xhci_poll();
@@ -302,11 +417,31 @@ void kernel_main(void)
         }
 
         uint64_t ticks = timer_get_ticks();
+        if(key||mouse_event)last_input_tick=ticks;
 
         uint64_t seconds = timer_get_seconds();
 
         if (seconds != last_reported_second) {
             last_reported_second = seconds;
+            if(power_governor){
+                if(ticks-last_input_tick<200)pressure=1000;
+                else pressure=pressure>250?pressure-250:0;
+                if(!cpu_amd_governor_update(pressure)){
+                    power_governor=0;
+                    serial_print("CPU: experimental governor stopped: policy unavailable.\r\n");
+                }
+            }
+            if(power_monitor){
+                uint64_t a,r;unsigned ratio;
+                if(cpu_read_perf_counters(&a,&r)){
+                    if(prev_valid&&cpu_perf_ratio_percent(prev_a,prev_r,a,r,&ratio)){
+                        serial_print("CPU: AMD effective/reference percent: ");
+                        print_number(ratio);serial_print("\r\n");
+                    }
+                    prev_a=a;prev_r=r;prev_valid=1;
+                }else prev_valid=0;
+                if(seconds%5==0)report_amd_tctl();
+            }
             if(seconds%30==0) gui_refresh_native_battery();
 
             gui_set_system_info(
