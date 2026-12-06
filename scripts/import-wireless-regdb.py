@@ -42,7 +42,7 @@ def parse(data):
                 continue
             # Reject unsupported restrictions rather than silently relaxing them.
             outflags = (4 if flags & 2 else 0) | (2 if flags & 4 else 0)
-            if flags & ~0x16 or length != 16:
+            if flags & ~0x06 or length != 16:
                 outflags |= 1
             rules.append((start, end, bw, min(126, eirp // 50), outflags))
         if len(code)==2 and all(65 <= c <= 90 for c in code) and rules:
