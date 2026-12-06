@@ -136,7 +136,7 @@ static void pit_configure(void)
     outb(PIT_CHANNEL0, (uint8_t)(divisor >> 8));
 }
 
-void timer_init(void)
+static void timer_init_mode(int preserve_apic)
 {
     __asm__ volatile ("cli");
 
@@ -144,7 +144,9 @@ void timer_init(void)
 
     pic_remap();
 
-    if (!lapic_disable_for_legacy_pic()) {
+    if(preserve_apic){
+        serial_print("APIC: Preserving bootloader local APIC for MP power service\r\n");
+    }else if (!lapic_disable_for_legacy_pic()) {
         serial_print("WARNING: Legacy PIC route may not work\r\n");
     }
 
@@ -153,6 +155,9 @@ void timer_init(void)
     serial_print("PIC: IRQ0 enabled\r\n");
     serial_print("PIT: 100 Hz configured\r\n");
 }
+
+void timer_init(void){timer_init_mode(0);}
+void timer_init_mp(void){timer_init_mode(1);}
 
 static uint32_t ioapic_read(volatile uint32_t *io, unsigned reg)
 {
@@ -176,17 +181,17 @@ int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base
     uint64_t apic_base = read_msr(apic_msr);
     if (!local_base || !io_base || (io_base & 4095) || (local_base & 4095) ||
         (apic_base & 0xffffff000ULL) != local_base || (apic_base & (1u << 10)) ||
-        flags > 15 || polarity == 2 || trigger == 2 || timer_gsi < gsi_base)
+        flags > 15 || polarity == 2 || trigger == 2 || timer_gsi < gsi_base){
+        serial_print("TIMER: IOAPIC routing rejected invalid topology or APIC mode.\r\n");
         return 0;
+    }
 
     volatile uint32_t *io = mmio_map_boot_window(io_base, 4096);
     volatile uint32_t *local = mmio_map_boot_window(local_base, 4096);
-    if (!io || !local)
-        return 0;
+    if (!io || !local){serial_print("TIMER: IOAPIC MMIO mapping unavailable.\r\n");return 0;}
     unsigned pin = timer_gsi - gsi_base;
     unsigned last = (ioapic_read(io, 1) >> 16) & 255;
-    if (last > 119 || pin > last)
-        return 0;
+    if (last > 119 || pin > last){serial_print("TIMER: IOAPIC IRQ pin unavailable.\r\n");return 0;}
 
     __asm__ volatile ("cli" ::: "memory");
     outb(PIC1_DATA, 0xff);
