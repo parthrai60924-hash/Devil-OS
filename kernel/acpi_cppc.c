@@ -56,7 +56,7 @@ int acpi_cppc_open(acpi_cppc *out,const aml_value *v,const acpi_cppc_io *io){
 int acpi_cppc_open_pcc(acpi_cppc *out,const aml_value *v,acpi_pcc *pcc){
     if(!out)return 0;
     out->ready=0;out->pcc=0;
-    if(!valid_package(v)||!pcc||!pcc->ready||pcc->failed)return 0;
+    if(!valid_package(v)||!pcc||!pcc->ready||pcc->failed||pcc->type>=4||pcc->length<pcc->header)return 0;
     for(unsigned i=0;i<CPPC_FIELDS;i++){
         unsigned j=index[i];acpi_cppc_field *f=&out->field[i];
         f->value=v->item[j];f->width=0;f->shift=0;f->bytes=0;
@@ -65,7 +65,7 @@ int acpi_cppc_open_pcc(acpi_cppc *out,const aml_value *v,acpi_pcc *pcc){
         if((m&255)!=10||((m>>16)&255)||(m>>24)!=pcc->id||
            !(width==8||width==16||width==32))return 0;
         unsigned bytes=width/8;
-        if(f->value%bytes||f->value>pcc->length-8||bytes>pcc->length-8-f->value)return 0;
+        if(f->value%bytes||f->value>pcc->length-pcc->header||bytes>pcc->length-pcc->header-f->value)return 0;
         f->width=width;f->bytes=bytes;
     }
     if(!out->field[CPPC_DESIRED].bytes)return 0;
