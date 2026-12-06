@@ -8,6 +8,8 @@ typedef int (*ar9285_read_word)(void *,unsigned,uint16_t *);
 int ar9285_revision(uint32_t,unsigned *);
 int ar9285_eeprom_read_info(ar9285_read_word,void *,ar9285_info *);
 int ar9285_probe(void);
+/* Boot staging: validate PCI/MMIO and reserve DMA memory; radio stays off. */
+int ar9285_boot_prepare(void);
 const char *ar9285_status(void);
 const ar9285_info *ar9285_get_info(void);
 /* Explicit reset only; requires quiescent controller and working timer. */

@@ -679,11 +679,15 @@ void kernel_main(void)
     serial_print(mouse_ok ? "BOOT: PS/2 mouse ready.\r\n"
                           : "BOOT WARNING: PS/2 mouse unavailable.\r\n");
 
-    if (!memory_init())
+    int boot_memory_ready=memory_init();
+    if (!boot_memory_ready)
         serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
 
     platform_acpi_init();
-    if(boot_option("ar9285-probe"))ar9285_probe();
+    if(boot_memory_ready&&!boot_option("ar9285-disable")){
+        if(boot_option("ar9285-probe"))ar9285_probe();
+        else ar9285_boot_prepare();
+    }
     cpu_power_caps power=cpu_power_capabilities();
     int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test")||boot_option("power-mp-governor-test"));
     int power_governor=power.amd&&(boot_option("power-governor-test")||boot_option("power-mp-governor-test"));

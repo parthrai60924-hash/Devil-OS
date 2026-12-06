@@ -4,6 +4,7 @@
  * References: ath9k PCI EEPROM transaction and AR9002 register definitions. */
 #include "ar9285.h"
 #include "ar9285_reset.h"
+#include "ar9285_transport.h"
 #include "pci.h"
 #include "mmio.h"
 #include "timer.h"
@@ -129,4 +130,23 @@ int ar9285_reset(unsigned mode){
         return ok;
     }
     status="AR9285 RESET PRECONDITIONS FAILED";return 0;
+}
+
+/* Early boot staging only: no DMA engine or RF activation until trusted
+ * platform policy, DMA translation and board verification are ready. */
+static ar9285_engine boot_engine;
+static ar9285_transport boot_radio;
+static ar9285_dma_memory boot_memory;
+int ar9285_boot_prepare(void){
+    if(boot_memory.transport)return 1;
+    if(!ar9285_probe())return 0;
+    boot_radio.engine=&boot_engine;
+    if(!ar9285_dma_memory_allocate(&boot_memory,&boot_radio,4091)){
+        status="AR9285 BOOT DMA ALLOCATION FAILED - RADIO OFF";
+        serial_print("WIFI: ");serial_print(status);serial_print("\r\n");
+        return 0;
+    }
+    status="AR9285 BOOT PCI/MMIO VALIDATED, DMA MEMORY RESERVED - RADIO OFF";
+    serial_print("WIFI: ");serial_print(status);serial_print("\r\n");
+    return 1;
 }
