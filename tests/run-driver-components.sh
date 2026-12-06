@@ -168,3 +168,6 @@ echo "PCC Type 3–5 transport and ownership tests passed."
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-cal-test.c kernel/ar9285_cal.c -o "$tmp/ar9285-cal-test"
 "$tmp/ar9285-cal-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-regulatory-test.c kernel/ar9285_regulatory.c -o "$tmp/ar9285-regulatory-test"
+"$tmp/ar9285-regulatory-test"
