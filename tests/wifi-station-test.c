@@ -20,8 +20,8 @@ int main(void){
     assert(wifi_station_rx(&s,frame,82,decoded,64)==64&&!memcmp(decoded,mac,6)&&!memcmp(decoded+6,peer,6));
     b.privacy=b.rsn=b.wpa2_psk_ccmp=1;assert(!wifi_station_start(&s,mac,&b,0));
     assert(wifi_station_start(&s,mac,&b,1));
-    reply[0]=0xb0;reply[26]=2;assert(wifi_station_response(&s,reply,30));
-    reply[0]=0x10;reply[26]=0;assert(wifi_station_response(&s,reply,30)&&s.state==WIFI_KEY_WAIT);
+    reply[0]=0xb0;reply[26]=2;reply[28]=0;assert(wifi_station_response(&s,reply,30));
+    reply[0]=0x10;reply[26]=0;reply[28]=1;assert(wifi_station_response(&s,reply,30)&&s.state==WIFI_KEY_WAIT);
     assert(!wifi_station_tx(&s,eth,64,frame,sizeof frame));
     uint8_t eapol[99]={0},key[16]={0},digest[20];eapol[0]=2;eapol[1]=3;eapol[3]=95;eapol[4]=2;eapol[5]=1;eapol[6]=2;
     wifi_hmac_sha1(key,16,eapol,sizeof eapol,digest);memcpy(eapol+81,digest,16);
