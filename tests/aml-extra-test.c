@@ -44,5 +44,25 @@ int main(void){
     unsigned char bad_to_int[]={0x14,0x0d,'B','A','D','I',0,0xa4,0x99,0x0d,'1','x',0,0};
     assert(aml_load(&ns,bad_to_int,sizeof(bad_to_int)));
     assert(!aml_eval(&ns,"BADI",0,0,&v));
-    puts("Additional AML arithmetic, logical, bounded strings, conversion, and bit-scan opcodes passed.");
+    unsigned char compare[]={0x14,0x0b,'G','E','Q','0',2,0xa4,0x92,0x95,0x68,0x69,
+        0x14,0x0b,'L','E','Q','0',2,0xa4,0x92,0x94,0x68,0x69,
+        0x14,0x0b,'N','E','Q','0',2,0xa4,0x92,0x93,0x68,0x69};
+    assert(aml_load(&ns,compare,sizeof(compare)));
+    uint64_t pair[]={7,7};
+    assert(aml_eval(&ns,"GEQ0",pair,2,&v)&&v.item[0]==UINT64_MAX);
+    assert(aml_eval(&ns,"LEQ0",pair,2,&v)&&v.item[0]==UINT64_MAX);
+    assert(aml_eval(&ns,"NEQ0",pair,2,&v)&&v.item[0]==0);
+    pair[0]=9;pair[1]=7;
+    assert(aml_eval(&ns,"GEQ0",pair,2,&v)&&v.item[0]==UINT64_MAX);
+    assert(aml_eval(&ns,"LEQ0",pair,2,&v)&&v.item[0]==0);
+    assert(aml_eval(&ns,"NEQ0",pair,2,&v)&&v.item[0]==UINT64_MAX);
+    unsigned char bcd[]={0x14,0x0c,'T','B','C','D',0,0xa4,0x5b,0x29,0x0a,123,0,
+        0x14,0x0d,'F','B','C','D',0,0xa4,0x5b,0x28,0x0b,0x23,0x01,0};
+    assert(aml_load(&ns,bcd,sizeof(bcd)));
+    assert(aml_eval(&ns,"TBCD",0,0,&v)&&v.item[0]==0x123);
+    assert(aml_eval(&ns,"FBCD",0,0,&v)&&v.item[0]==123);
+    unsigned char bad_bcd[]={0x14,0x0d,'B','B','C','D',0,0xa4,0x5b,0x28,0x0b,0xaf,0x12,0};
+    assert(aml_load(&ns,bad_bcd,sizeof(bad_bcd)));
+    assert(!aml_eval(&ns,"BBCD",0,0,&v));
+    puts("Additional AML arithmetic, logic, strings, buffers, conversion, comparisons, BCD, and bit-scan opcodes passed.");
 }
