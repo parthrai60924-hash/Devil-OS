@@ -20,7 +20,7 @@ static uint64_t dma,pixels_phys;
 static unsigned width,height;
 static unsigned short last;
 static uint32_t fence_id;
-static int live,failed,shown,virgl,virgl_ready;
+static int live,failed,shown,virgl,virgl_ready,virgl_pixels;
 static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes);
 static const pci_device_t *dev;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
@@ -70,7 +70,7 @@ static int discover(void){
     return 1;
 }
 static void fail(void){
-    failed=1;live=0;virgl_ready=0;gpu3d_protocol_bind(0);
+    failed=1;live=0;virgl_ready=0;virgl_pixels=0;gpu3d_protocol_bind(0);
     if(common)common[20]|=128;
     if(dev)pci_write_command(dev,pci_read_command(dev)&~4u);
     /* Retain all DMA pages: controller may still own them. */
@@ -157,17 +157,46 @@ static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes){
     req[2]=++fence_id;req[3]=0;
     return send(bytes,0x1100);
 }
+/* Offscreen render test. DMA page is retained if cleanup is uncertain.
+ * The host must write two different exact colors, not just return OK. */
+static int gpu3d_pixel_test(void){
+    const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
+    uint64_t phys=pmm_alloc_page();if(!phys)return 0;
+    volatile uint32_t *data=(volatile uint32_t *)(memory_get_hhdm_offset()+phys);
+    int context=0,resource=0,backing=0,attached=0,ok=0,clean=1;
+    if(!(context=gpu3d_context_create(ctx)))goto end;
+    if(!(resource=gpu3d_resource_create(id,2,1,2,w,h,1,1)))goto end;
+    if(!(backing=gpu3d_backing_attach(id,phys,bytes)))goto end;
+    if(!(attached=gpu3d_resource_attach(ctx,id)))goto end;
+    for(unsigned pass=0;pass<2;pass++){
+        for(unsigned i=0;i<w*h;i++)data[i]=0x12345678;
+        fence();
+        /* A fresh surface for the second command avoids object replacement. */
+        if(!gpu3d_clear_rgba8(ctx,id,10+pass,pass?10:9)||!gpu3d_readback(ctx,id,w,h))goto end;
+        fence();
+        uint32_t expected=pass?0xff00ff00u:0xffff0000u;
+        for(unsigned i=0;i<w*h;i++)if(data[i]!=expected)goto end;
+    }
+    ok=1;
+end:
+    if(attached&&!gpu3d_resource_detach(ctx,id))clean=0;
+    if(context&&!gpu3d_context_destroy(ctx))clean=0;
+    if(backing&&!gpu3d_backing_detach(id))clean=0;
+    if(resource&&!gpu3d_resource_unref(id))clean=0;
+    if(clean&&!failed)pmm_free_page(phys);
+    return ok&&clean&&!failed;
+}
 int gpu3d_init(void){
     if(virgl_ready)return 1;
     if(!live||!virgl||failed)return 0;
     gpu3d_protocol_bind(gpu3d_exchange_shared);
-    if(!gpu3d_context_create(1)||!gpu3d_context_destroy(1)){
+    if(!gpu3d_pixel_test()){
         gpu3d_protocol_bind(0);return 0;
     }
-    virgl_ready=1;return 1;
+    virgl_ready=1;virgl_pixels=1;serial_print("GPU3D: VirGL render-target clear and pixel readback verified.\r\n");return 1;
 }
 const char *gpu3d_status(void){
     if(failed)return "GPU transport failed";
-    if(virgl_ready)return "VirGL context ready; rendering unverified";
+    if(virgl_ready&&virgl_pixels)return "VirGL clear/readback verified; shaders unverified";
     return virgl?"VirGL offered; context unverified":"VirGL unavailable";
 }

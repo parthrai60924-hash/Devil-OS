@@ -13,4 +13,9 @@ int gpu3d_resource_attach(uint32_t ctx, uint32_t resource);
 int gpu3d_resource_detach(uint32_t ctx, uint32_t resource);
 int gpu3d_resource_unref(uint32_t resource);
 int gpu3d_submit(uint32_t ctx, const uint32_t *words, unsigned count);
+/* Dedicated single-page RGBA8 render target backing and readback. */
+int gpu3d_backing_attach(uint32_t resource,uint64_t physical,uint32_t bytes);
+int gpu3d_backing_detach(uint32_t resource);
+int gpu3d_readback(uint32_t ctx,uint32_t resource,uint32_t width,uint32_t height);
+int gpu3d_clear_rgba8(uint32_t ctx,uint32_t resource,uint32_t surface,unsigned color);
 #endif

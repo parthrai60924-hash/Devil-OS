@@ -22,6 +22,7 @@ p.add_argument("--write", action="store_true")
 p.add_argument("--dvfs", action="store_true")
 p.add_argument("--audio", action="store_true")
 p.add_argument("--gpu", action="store_true")
+p.add_argument("--gpu3d", action="store_true")
 p.add_argument("--net", choices=["rtl8139", "virtio"])
 a = p.parse_args()
 iso = str(pathlib.Path(a.iso).resolve())
@@ -60,7 +61,10 @@ with tempfile.TemporaryDirectory() as td:
             cmd += ["-device","nvme,drive=fixture,serial=DEVILTEST"]
     if a.audio:
         cmd += ["-audiodev","none,id=audio0","-device","intel-hda","-device","hda-duplex,audiodev=audio0"]
-    if a.gpu:
+    if a.gpu3d:
+        cmd[cmd.index("-display")+1]="gtk,gl=on"
+        cmd += ["-device", "virtio-gpu-gl-pci"]
+    elif a.gpu:
         cmd += ["-device", "virtio-gpu-pci"]
     if a.net:
         cmd += ["-netdev", "user,id=isolated,restrict=on", "-device", ("rtl8139" if a.net=="rtl8139" else "virtio-net-pci,disable-modern=on")+",netdev=isolated"]
@@ -78,6 +82,9 @@ with tempfile.TemporaryDirectory() as td:
         raise RuntimeError("Missing guest marker: " + marker)
     try:
         wait_for("Desktop displayed.", 65)
+        if a.gpu3d:
+            wait_for("GPU3D: VirGL render-target clear and pixel readback verified.", 10)
+            print("QEMU VirGL rendered pixel readback passed (host may use software GL)")
         if a.gpu:
             wait_for("VIDEO: VirtIO GPU 2D scanout ready.", 5)
             wait_for("VIDEO: VirtIO GPU resource transfer and flush completed.", 5)
