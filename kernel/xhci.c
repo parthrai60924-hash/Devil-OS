@@ -395,14 +395,14 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         }
     }
     if(is_hub){if(!scan_hub(d))goto fail;serial_print("USB: xHCI hub enumerated.\r\n");}
-    if(speed==4&&bot_in&&bot_out&&probe_bot(d,bot_out,bot_in)){
-        serial_print("USB: xHCI SuperSpeed read-only bulk inquiry verified.\r\n");
+    if((speed==1||speed==3||speed==4)&&bot_in&&bot_out&&probe_bot(d,bot_out,bot_in)){
+        serial_print(speed==4?"USB: xHCI SuperSpeed read-only bulk inquiry verified.\r\n":speed==3?"USB: xHCI HighSpeed read-only bulk inquiry verified.\r\n":"USB: xHCI FullSpeed read-only bulk inquiry verified.\r\n");
         uint8_t sector[512];
         if(xhci_storage_read_sector(d->slot,0,sector)){
             static const char marker[]="DEVIL-XHCI-READ-TEST";
             unsigned match=1;
             for(unsigned i=0;i<sizeof(marker)-1;i++)if(sector[i]!=(uint8_t)marker[i])match=0;
-            if(match)serial_print("USB: xHCI SuperSpeed fixture sector verified.\r\n");
+            if(match)serial_print(speed==4?"USB: xHCI SuperSpeed fixture sector verified.\r\n":speed==3?"USB: xHCI HighSpeed fixture sector verified.\r\n":"USB: xHCI FullSpeed fixture sector verified.\r\n");
         }
     }
     return 1;
