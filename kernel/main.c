@@ -186,6 +186,8 @@ static smp_migrate_pool ap_migrate;
 static unsigned ap_migrate_mode[POWER_AP_MAX],ap_quantum[POWER_AP_MAX];
 static unsigned migration_started,migration_observed;
 static uint16_t migration_ss;
+static smp_migrate_ticket desktop_background_ticket;
+static unsigned desktop_background_active,desktop_background_ready;
 static struct { unsigned started[2], observed[2]; } ap_preempt_test[POWER_AP_MAX];
 static unsigned ap_test_arg[POWER_AP_MAX][2];
 extern void power_ap_timer_stub(void);
@@ -440,7 +442,7 @@ static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applie
  * is not a successful save. Failed saves have not changed hardware. */
 static int power_all_save(void *ctx){
     (void)ctx;
-    if(power_sleep_pending)return 0;
+    if(power_sleep_pending||desktop_background_active)return 0;
     shared_saved_valid=0;
     if(shared_cppc.ready){
         acpi_cppc_info info;if(!acpi_cppc_read(&shared_cppc,&info))return 0;
@@ -497,6 +499,18 @@ static void power_mp_scheduler_test(void){
 }
 /* This bounded self-test changes a running thread's affinity from AP0
  * to AP1, proving its saved execution context continues on the other AP. */
+static int desktop_background_submit(void (*fn)(void *),void *ctx){
+    if(!desktop_background_ready||desktop_background_active||power_sleep_pending||!fn||!power_ap_count)return 0;
+    uint64_t mask=power_ap_count==64?UINT64_MAX:(UINT64_C(1)<<power_ap_count)-1;
+    if(!smp_migrate_spawn(&ap_migrate,mask,fn,ctx,power_migrate_bootstrap,
+                          power_ap_cs,migration_ss,&desktop_background_ticket))return 0;
+    desktop_background_active=1;return 1;
+}
+static int desktop_background_collect(void){
+    unsigned moves;uint64_t ticks;
+    if(!desktop_background_active||!smp_migrate_collect(&ap_migrate,desktop_background_ticket,&moves,&ticks))return 0;
+    desktop_background_active=0;return 1;
+}
 static void power_mp_migration_test(void){
     if(power_ap_count<2)return;
     unsigned applied;
@@ -521,9 +535,14 @@ static void power_mp_migration_test(void){
         __asm__ volatile("pause");
     }
     if(collected){
-        (void)power_mp_request(POWER_MIGRATE_STOP,0,&applied);
-        if(moved&&moves&&ticks>=2&&__atomic_load_n(&migration_observed,__ATOMIC_ACQUIRE))
+        if(moved&&moves&&ticks>=2&&__atomic_load_n(&migration_observed,__ATOMIC_ACQUIRE)){
             serial_print("CPU: SMP cross-core thread migration verified.\r\n");
+            /* Keep the verified AP scheduler active only in opt-in MP boot. */
+            const scheduler_background_ops ops={desktop_background_submit,desktop_background_collect};
+            desktop_background_ready=1;
+            if(scheduler_bind_background(&ops))
+                serial_print("CPU: desktop SMP background scheduler connected.\r\n");
+        }else (void)power_mp_request(POWER_MIGRATE_STOP,0,&applied);
     }
 }
 static void power_mp_probe(void){
