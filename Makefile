@@ -38,6 +38,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_sae_session.o \
           build/kernel/wifi_sae_native.o \
           build/kernel/wifi_sae_h2e.o \
+          build/kernel/wifi_sae_auth.o \
           build/kernel/wifi_wpa3.o \
           build/kernel/wifi_wpa3_link.o \
           build/kernel/wifi_pmf.o \

@@ -1,4 +1,5 @@
 #include "wifi_sae_native.h"
+#include "wifi_sae_h2e.h"
 #include "wifi_p256.h"
 #include "wifi_p256_validate.h"
 #include "wifi_sha256.h"
@@ -28,9 +29,8 @@ static int pwe(uint8_t out[64],const uint8_t *pw,size_t n,const uint8_t *own,con
     wifi_secure_zero(msg,sizeof msg);wifi_secure_zero(seed,32);wifi_secure_zero(x,32);wifi_secure_zero(candidate,64);
     return (int)found;
 }
-static int prepare(void *v,const uint8_t *pw,size_t n,const uint8_t own[6],const uint8_t peer[6],uint8_t out[96]){
-    wifi_sae_native *s=v;uint8_t mask[32],point[64];int ok=0;clear(s);
-    if(!pwe(s->pwe,pw,n,own,peer))goto end;
+static int commit_native(wifi_sae_native *s,uint8_t out[96]){
+    uint8_t mask[32],point[64];int ok=0;
     for(unsigned i=0;i<64;i++){
         if(!random_bytes(s->random,32)||!random_bytes(mask,32))goto end;
         if(!wifi_p256_commit_scalar_valid(s->random)||!wifi_p256_commit_scalar_valid(mask)||
@@ -41,6 +41,16 @@ static int prepare(void *v,const uint8_t *pw,size_t n,const uint8_t own[6],const
 end:
     wifi_secure_zero(mask,32);wifi_secure_zero(point,64);
     if(!ok){clear(s);wifi_secure_zero(out,96);}return ok;
+}
+static int prepare(void *v,const uint8_t *pw,size_t n,const uint8_t own[6],const uint8_t peer[6],uint8_t out[96]){
+    wifi_sae_native *s=v;clear(s);
+    if(!pwe(s->pwe,pw,n,own,peer)){clear(s);return 0;}
+    return commit_native(s,out);
+}
+static int prepare_pt(void *v,const uint8_t *pt,size_t n,const uint8_t own[6],const uint8_t peer[6],uint8_t out[96]){
+    wifi_sae_native *s=v;clear(s);
+    if(n!=64||!wifi_sae_h2e_pwe(pt,own,peer,s->pwe)){clear(s);return 0;}
+    return commit_native(s,out);
 }
 static int derive(void *v,const uint8_t peer[96],uint8_t x[32],uint8_t sum[32]){
     wifi_sae_native *s=v;uint8_t t[64],u[64];int ok=0;
@@ -55,4 +65,11 @@ static int derive(void *v,const uint8_t peer[96],uint8_t x[32],uint8_t sum[32]){
 static const wifi_sae_backend backend={prepare,derive,clear};
 int wifi_sae_native_start(wifi_sae_session *s,wifi_sae_native *ctx,const uint8_t *pw,size_t n,const uint8_t *own,const uint8_t *peer){
     return wifi_sae_start(s,&backend,ctx,pw,n,own,peer);
+}
+
+static const wifi_sae_backend h2e_backend={prepare_pt,derive,clear};
+int wifi_sae_native_h2e_start(wifi_sae_session *s,wifi_sae_native *ctx,const uint8_t *ssid,size_t sn,const uint8_t *pw,size_t pn,const uint8_t *own,const uint8_t *peer){
+    if(!s||!ctx||s->state||s->backend)return 0;
+    uint8_t pt[64];int ok=wifi_sae_h2e_pt(ssid,sn,pw,pn,pt)&&wifi_sae_start(s,&h2e_backend,ctx,pt,64,own,peer);
+    wifi_secure_zero(pt,64);return ok;
 }

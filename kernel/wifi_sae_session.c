@@ -10,7 +10,7 @@ void wifi_sae_abort(wifi_sae_session *s){
     wifi_secure_zero(s,sizeof *s);
 }
 int wifi_sae_start(wifi_sae_session *s,const wifi_sae_backend *b,void *ctx,const uint8_t *pw,size_t n,const uint8_t *own,const uint8_t *peer){
-    if(!s||s->state||s->backend||!b||!b->prepare||!b->derive||!b->clear||!ctx||!pw||!n||n>63||
+    if(!s||s->state||s->backend||!b||!b->prepare||!b->derive||!b->clear||!ctx||!pw||!n||n>64||
        !own||!peer||(own[0]&1)||(peer[0]&1)||same(own,peer,6))return 0;
     s->backend=b;s->ctx=ctx;cp(s->own_mac,own,6);cp(s->peer_mac,peer,6);
     if(!b->prepare(ctx,pw,n,own,peer,s->own)||!wifi_sae19_commit_valid(s->own)){
