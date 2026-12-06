@@ -141,3 +141,7 @@ echo "Concurrent SMP bounded work scheduler tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-pcc-test.c kernel/acpi_pcc.c kernel/acpi_cppc.c -o "$tmp/acpi-pcc-test"
 "$tmp/acpi-pcc-test"
 echo "ACPI PCC generic channel ownership, timing and CPPC transport tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/smp-preempt-test.c kernel/smp_preempt.c -o "$tmp/smp-preempt-test"
+"$tmp/smp-preempt-test"
+echo "AP preemptive scheduler frame, rotation and retirement tests passed."
