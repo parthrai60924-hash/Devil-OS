@@ -80,5 +80,12 @@ int main(void){
     /* Mark remaining synthetic entries unavailable, not real completions. */
     for(unsigned i=7;i<RING_SIZE;i++)ev[i*4+3]=1;
     release_slot(1);assert(frees==5&&!devices[1].slot&&devices[2].active);
+    uint8_t csw[13]={'U','S','B','S',0x78,0x56,0x34,0x12};
+    assert(bot_csw_valid(csw,0x12345678)&&!bot_csw_valid(csw,0x12345679));
+    csw[8]=1;assert(!bot_csw_valid(csw,0x12345678));csw[8]=0;
+    csw[12]=1;assert(!bot_csw_valid(csw,0x12345678));
+    uint32_t last;assert(!xhci_storage_capacity(0,&last)&&!xhci_storage_read_sector(2,0,payload));
+    devices[2].bot_ready=1;devices[2].bot_last_lba=15;
+    assert(xhci_storage_capacity(2,&last)&&last==15&&!xhci_storage_read_sector(2,16,payload));
     return 0;
 }

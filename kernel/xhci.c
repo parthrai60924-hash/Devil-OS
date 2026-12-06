@@ -84,6 +84,8 @@ typedef struct {
 typedef struct {
     unsigned slot,root,speed,route,depth,parent,parent_port,hub,hub_ports,active,failed;
     uint16_t hub_seen;
+    unsigned bot_in,bot_out,bot_ready;
+    uint32_t bot_last_lba,bot_tag;
     uint64_t input_phys,output_phys,control_phys;
     volatile uint32_t *input,*output;
     volatile uint8_t *buffer;
@@ -392,8 +394,16 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         }
     }
     if(is_hub){if(!scan_hub(d))goto fail;serial_print("USB: xHCI hub enumerated.\r\n");}
-    if(speed==4&&bot_in&&bot_out&&probe_bot(d,bot_out,bot_in))
+    if(speed==4&&bot_in&&bot_out&&probe_bot(d,bot_out,bot_in)){
         serial_print("USB: xHCI SuperSpeed read-only bulk inquiry verified.\r\n");
+        uint8_t sector[512];
+        if(xhci_storage_read_sector(d->slot,0,sector)){
+            static const char marker[]="DEVIL-XHCI-READ-TEST";
+            unsigned match=1;
+            for(unsigned i=0;i<sizeof(marker)-1;i++)if(sector[i]!=(uint8_t)marker[i])match=0;
+            if(match)serial_print("USB: xHCI SuperSpeed fixture sector verified.\r\n");
+        }
+    }
     return 1;
 fail:
     release_slot(slot);
@@ -475,19 +485,56 @@ int xhci_interrupt_transfer(unsigned slot,unsigned addr,void *data,unsigned leng
 int xhci_isochronous_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
     return transfer(slot,addr,data,length,actual,1);
 }
-static int probe_bot(usb_slot *d,unsigned out,unsigned in){
-    /* Read-only SCSI INQUIRY: CBW (31), data (36), CSW (13). No media I/O. */
-    uint8_t cbw[31],data[36],csw[13];unsigned n;
+/* Read-only SCSI BOT, one LUN, exact-length commands. Any failed command
+ * quarantines the storage interface; no automatic replay or media writes. */
+static uint32_t bot_be32(const uint8_t *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
+static void bot_le32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+static int bot_csw_valid(const uint8_t *p,uint32_t tag){
+    if(p[0]!='U'||p[1]!='S'||p[2]!='B'||p[3]!='S')return 0;
+    for(unsigned i=0;i<4;i++)if(p[4+i]!=(uint8_t)(tag>>(8*i))||p[8+i])return 0;
+    return p[12]==0;
+}
+static int bot_read(usb_slot *d,const uint8_t *cdb,unsigned cn,void *data,unsigned bytes){
+    if(!d||!d->active||!d->bot_out||!d->bot_in||!data||!bytes||bytes>4096||!cn||cn>16||d->bot_tag==UINT32_MAX)return 0;
+    uint8_t cbw[31],csw[13];unsigned n;
     for(unsigned i=0;i<sizeof(cbw);i++)cbw[i]=0;
     cbw[0]='U';cbw[1]='S';cbw[2]='B';cbw[3]='C';
-    cbw[4]=0x44;cbw[5]=0x56;cbw[8]=36;cbw[12]=0x80;cbw[14]=6;
-    cbw[15]=0x12;cbw[19]=36;
-    if(!xhci_bulk_transfer(d->slot,out,cbw,sizeof(cbw),&n)||n!=sizeof(cbw))return 0;
-    if(!xhci_bulk_transfer(d->slot,in,data,sizeof(data),&n)||n!=sizeof(data))return 0;
-    if(!xhci_bulk_transfer(d->slot,in,csw,sizeof(csw),&n)||n!=sizeof(csw))return 0;
-    return csw[0]=='U'&&csw[1]=='S'&&csw[2]=='B'&&csw[3]=='S'&&
-           csw[4]==0x44&&csw[5]==0x56&&!csw[6]&&!csw[7]&&!csw[8]&&
-           !csw[9]&&!csw[10]&&!csw[11]&&!csw[12];
+    uint32_t tag=++d->bot_tag;bot_le32(cbw+4,tag);bot_le32(cbw+8,bytes);
+    cbw[12]=0x80;cbw[14]=(uint8_t)cn;
+    for(unsigned i=0;i<cn;i++)cbw[15+i]=cdb[i];
+    if(xhci_bulk_transfer(d->slot,d->bot_out,cbw,sizeof cbw,&n)&&n==sizeof cbw&&
+       xhci_bulk_transfer(d->slot,d->bot_in,data,bytes,&n)&&n==bytes&&
+       xhci_bulk_transfer(d->slot,d->bot_in,csw,sizeof csw,&n)&&n==sizeof csw&&bot_csw_valid(csw,tag))return 1;
+    d->bot_ready=0;d->bot_in=0;d->bot_out=0;
+    return 0;
+}
+static int probe_bot(usb_slot *d,unsigned out,unsigned in){
+    static const uint8_t inquiry[6]={0x12,0,0,0,36,0};
+    static const uint8_t capacity[10]={0x25,0,0,0,0,0,0,0,0,0};
+    uint8_t info[36],cap[8];
+    d->bot_in=in;d->bot_out=out;
+    if(!bot_read(d,inquiry,sizeof inquiry,info,sizeof info))return 0;
+    /* Direct-access block devices only; require exact 512-byte sectors.
+     * READ CAPACITY(16) and removable-media sense handling are unsupported. */
+    if((info[0]&0xe0)||(info[0]&31)!=0||!bot_read(d,capacity,sizeof capacity,cap,sizeof cap)||
+       bot_be32(cap+4)!=512||bot_be32(cap)==UINT32_MAX){
+        d->bot_in=0;d->bot_out=0;return 0;
+    }
+    d->bot_last_lba=bot_be32(cap);d->bot_ready=1;return 1;
+}
+int xhci_storage_capacity(unsigned slot,uint32_t *last_lba){
+    if(!slot||slot>slot_limit||!last_lba||host_failed)return 0;
+    usb_slot *d=&devices[slot];
+    if(!d->active||d->failed||!d->bot_ready)return 0;
+    *last_lba=d->bot_last_lba;return 1;
+}
+int xhci_storage_read_sector(unsigned slot,uint32_t lba,void *sector){
+    uint32_t last;
+    if(!sector||!xhci_storage_capacity(slot,&last)||lba>last)return 0;
+    uint8_t cdb[10];
+    for(unsigned i=0;i<sizeof cdb;i++)cdb[i]=0;
+    cdb[0]=0x28;cdb[2]=(uint8_t)(lba>>24);cdb[3]=(uint8_t)(lba>>16);cdb[4]=(uint8_t)(lba>>8);cdb[5]=(uint8_t)lba;cdb[8]=1;
+    return bot_read(&devices[slot],cdb,sizeof cdb,sector,512);
 }
 static void poll_topology(void){
     for(unsigned root=0;root<ports&&!host_failed;root++){

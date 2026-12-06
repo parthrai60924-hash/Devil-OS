@@ -43,6 +43,7 @@ with tempfile.TemporaryDirectory() as td:
         elif a.usb_super:
             fixture=pathlib.Path(td)/"usb3.img"
             with fixture.open("wb") as f:
+                f.write(b"DEVIL-XHCI-READ-TEST")
                 f.truncate(8*1024*1024)
             cmd += ["-drive","if=none,id=usb3fixture,format=raw,file="+str(fixture)+",snapshot=on","-device","usb-storage,bus=xhci.0,drive=usb3fixture"]
         else:
@@ -112,7 +113,8 @@ with tempfile.TemporaryDirectory() as td:
         if a.usb_super:
             wait_for("USB: xHCI SuperSpeed device configured.", 5)
             wait_for("USB: xHCI SuperSpeed read-only bulk inquiry verified.", 10)
-            print("QEMU SuperSpeed enumeration and BOT bulk inquiry passed")
+            wait_for("USB: xHCI SuperSpeed fixture sector verified.", 10)
+            print("QEMU SuperSpeed enumeration, capacity and read-only sector test passed")
         if a.usb_multi or a.usb_hub:
             wait_for("USB: xHCI boot keyboard configured.", 5)
             wait_for("USB: xHCI boot mouse configured.", 5)

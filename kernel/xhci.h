@@ -1,5 +1,6 @@
 #ifndef DEVIL_XHCI_H
 #define DEVIL_XHCI_H
+#include <stdint.h>
 
 void xhci_init(int enabled);
 const char *xhci_status(void);
@@ -17,4 +18,7 @@ int xhci_interrupt_transfer(unsigned slot,unsigned endpoint_address,void *data,u
 /* Single packet per service interval, no streams or continuous scheduling. */
 int xhci_isochronous_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
 
+/* Read-only SuperSpeed BOT LUN0, 512-byte sectors; caller supplies 512 bytes. */
+int xhci_storage_capacity(unsigned slot,uint32_t *last_lba);
+int xhci_storage_read_sector(unsigned slot,uint32_t lba,void *sector);
 #endif
