@@ -12,7 +12,7 @@ typedef struct {
 } wifi_sae_backend;
 typedef struct {
     const wifi_sae_backend *backend;void *ctx;
-    uint8_t own[96],peer[96],kck[32],pmk[32],pmkid[16];
+    uint8_t own_mac[6],peer_mac[6],own[96],peer[96],kck[32],pmk[32],pmkid[16];
     unsigned state;
 } wifi_sae_session;
 /* Initialize session to zero before use; begin takes exclusive backend context. */
