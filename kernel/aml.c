@@ -152,21 +152,21 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         cursor raw,p;uint64_t len;uint8_t data[17];
         if(!byte(c,&op)||!package(c,&raw))return 0;
         p=raw;
-        if(scalar(ns,&p,f,d+1,&len)&&len==17&&(size_t)(p.end-p.p)==17){
-            unsigned sum=0,ok=1;
-            for(unsigned i=0;i<17;i++)if(!byte(&p,&data[i])){ok=0;break;}else sum+=data[i];
-            if(ok&&data[0]==0x82&&data[1]==12&&!data[2]&&data[15]==0x79&&
+        if(!scalar(ns,&p,f,d+1,&len)||len>AML_MAX_BUFFER)return 0;
+        size_t bytes=(size_t)(p.end-p.p);
+        if(bytes>len)return 0;
+        if(len==17&&bytes==17){
+            unsigned sum=0;
+            for(unsigned i=0;i<17;i++){data[i]=p.p[i];sum+=data[i];}
+            if(data[0]==0x82&&data[1]==12&&!data[2]&&data[15]==0x79&&
                (!data[16]||!(sum&255))){
+                for(unsigned i=0;i<17;i++)if(!byte(&p,&data[i]))return 0;
                 v->reg_mask=1;v->reg_meta[0]=(uint32_t)data[3]|(uint32_t)data[4]<<8|
                                              (uint32_t)data[5]<<16|(uint32_t)data[6]<<24;
                 v->item[0]=0;for(unsigned i=0;i<8;i++)v->item[0]|=(uint64_t)data[7+i]<<(8*i);
                 return 1;
             }
         }
-        p=raw;
-        if(!scalar(ns,&p,f,d+1,&len)||len>AML_MAX_BUFFER)return 0;
-        size_t bytes=(size_t)(p.end-p.p);
-        if(bytes>len)return 0;
         for(size_t i=0;i<bytes;i++)if(!byte(&p,&v->buffer[i]))return 0;
         v->buffer_length=(unsigned)len;v->is_buffer=1;v->item[0]=0;return p.p==p.end;
     }
