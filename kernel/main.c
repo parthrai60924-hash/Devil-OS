@@ -11,6 +11,7 @@
 #include "shell.h"
 #include "interrupts.h"
 #include "timer.h"
+extern void timer_init_mp(void);
 #include "ata.h"
 #include "block_device.h"
 #include "vfs.h"
@@ -288,10 +289,10 @@ static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applie
 static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
     uint64_t apic;
-    if(!mp||!mp->cpus||(mp->flags&1)||!x86_read_msr_safe(0x1b,&apic)||
-       (apic&0xc00)!=0x800){
-        serial_print("CPU: AP power service unavailable (requires xAPIC and Limine MP).\r\n");
-        return;
+    if(!mp||!mp->cpus){serial_print("CPU: Limine MP response unavailable.\r\n");return;}
+    if(mp->flags&1){serial_print("CPU: x2APIC mode is not supported by power service.\r\n");return;}
+    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=0x800){
+        serial_print("CPU: BSP xAPIC disabled or inaccessible.\r\n");return;
     }
     power_lapic=mmio_map_boot_window(apic&UINT64_C(0xffffff000),4096);
     if(!power_lapic)return;
@@ -380,7 +381,8 @@ void kernel_main(void)
     serial_print("BOOT: Framebuffer and startup screen ready.\r\n");
 
     scheduler_init();
-    timer_init();
+    if(boot_option("power-mp-test")||boot_option("power-mp-governor-test"))timer_init_mp();
+    else timer_init();
     boot_screen_progress(20);
     uint64_t startup_ticks = timer_get_ticks();
     __asm__ volatile ("sti" ::: "memory");
