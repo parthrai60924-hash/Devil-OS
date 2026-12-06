@@ -67,7 +67,7 @@ int ar9285_noise_measure(const ar9285_reset_io *io,int *dbm){
     uint32_t v=io->read(io->ctx,0x9864);
     io->write(io->ctx,AGC,old);
     if(v==UINT32_MAX)return 0;
-    int n=(int)((v>>19)&511);if(n&256)n-=512;
+    int n=(int)((v>>20)&511);if(n&256)n-=512;
     if(n<-127||n>=0)return 0;
     *dbm=n;return 1;
 }
@@ -162,4 +162,69 @@ restore:
     io->write(io->ctx,CL,saved[0]);
     for(unsigned i=0;i<5;i++)if(io->read(io->ctx,regs[i])!=saved[i])ok=0;
     return ok;
+}
+
+/* Single-chain AR9002 baseband NF load: the low nine CCA bits contain
+ * twice the signed dBm correction. Completion transfers it into the PHY;
+ * restore the measurement ceiling only after the transfer completes. */
+int ar9285_noise_load(const ar9285_reset_io *io,int dbm){
+    const unsigned cca=0x9864;
+    if(dbm<-127||dbm>-60||!cal_idle(io))return 0;
+    uint32_t a=io->read(io->ctx,AGC),v=io->read(io->ctx,cca);
+    if(a==UINT32_MAX||v==UINT32_MAX)return 0;
+    io->write(io->ctx,cca,(v&~0x1ffu)|((uint32_t)(dbm*2)&0x1ffu));
+    io->write(io->ctx,AGC,(a&~0x28000u)|NF);
+    /* Do not overwrite CCA or restart measurement on an incomplete load. */
+    if(!poll_clear(io,AGC,NF))return 0;
+    v=io->read(io->ctx,cca);
+    if(v==UINT32_MAX)return 0;
+    io->write(io->ctx,cca,(v&~0x1ffu)|((uint32_t)(-100)&0x1ffu));
+    io->write(io->ctx,AGC,a);
+    return 1;
+}
+static uint64_t cal_due(uint64_t now,unsigned interval){
+    return now>UINT64_MAX-interval?UINT64_MAX:now+interval;
+}
+int ar9285_periodic_begin(ar9285_periodic_cal *s,unsigned channel,uint64_t now){
+    if(!s||channel<1||channel>13)return 0;
+    for(unsigned i=0;i<5;i++)s->samples[i]=0;
+    s->filtered=0;s->count=0;s->index=0;s->valid=0;s->fault=0;
+    s->channel=channel;s->last_ms=now;s->next_nf=now;s->next_iq=cal_due(now,30000);
+    return 1;
+}
+static int nf_median(const ar9285_periodic_cal *s){
+    int a[5];
+    for(unsigned i=0;i<s->count;i++){
+        int v=s->samples[i];unsigned j=i;
+        while(j&&a[j-1]>v){a[j]=a[j-1];j--;}
+        a[j]=v;
+    }
+    return a[s->count/2];
+}
+int ar9285_periodic_poll(ar9285_periodic_cal *s,const ar9285_reset_io *io,
+    unsigned channel,uint64_t now){
+    if(!s||s->fault||channel<1||channel>13||s->channel!=channel||
+       now<s->last_ms||!io||!io->read||!io->write||!io->delay)return 0;
+    s->last_ms=now;
+    if(now<s->next_nf&&now<s->next_iq)return 1;
+    uint32_t rtc=io->read(io->ctx,0x7044),cr=io->read(io->ctx,8),
+        tx=io->read(io->ctx,0x0840),agc=io->read(io->ctx,AGC);
+    if(rtc==UINT32_MAX||cr==UINT32_MAX||tx==UINT32_MAX||agc==UINT32_MAX)goto fail;
+    if((rtc&15)!=2||(cr&4)||tx||(agc&(CAL|NF)))return 1;
+    if(now>=s->next_nf){
+        int nf;
+        if(!ar9285_noise_measure(io,&nf)||nf<-127||nf>-60)goto fail;
+        s->samples[s->index]=nf;s->index=(s->index+1)%5;
+        if(s->count<5)s->count++;
+        int filtered=nf_median(s);
+        if(!ar9285_noise_load(io,filtered))goto fail;
+        s->filtered=filtered;s->valid=1;s->next_nf=cal_due(now,1000);
+    }
+    if(now>=s->next_iq){
+        if(!ar9285_iq_calibrate(io))goto fail;
+        s->next_iq=cal_due(now,30000);
+    }
+    return 1;
+fail:
+    s->fault=1;s->valid=0;return 0;
 }
