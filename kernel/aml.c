@@ -93,7 +93,33 @@ static void clear_value(aml_value *v){
     for(size_t i=0;i<sizeof(*v);i++)p[i]=0;
 }
 static int scalar(const aml_namespace *ns,cursor *c,frame *f,unsigned d,uint64_t *x){
-    aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package||v.is_string||v.reg_mask)return 0;*x=v.item[0];return 1;
+    aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package||v.is_string||v.is_buffer||v.reg_mask)return 0;*x=v.item[0];return 1;
+}
+static int to_integer(const aml_value *src,uint64_t *value){
+    if(!src||!value||src->count!=1||src->is_package||src->reg_mask)return 0;
+    if(src->is_buffer){
+        if(!src->buffer_length)return 0;
+        uint64_t n=0;unsigned count=src->buffer_length<8?src->buffer_length:8;
+        for(unsigned i=0;i<count;i++)n|=(uint64_t)src->buffer[i]<<(8*i);
+        *value=n;return 1;
+    }
+    if(!src->is_string){*value=src->item[0];return 1;}
+    if(!src->string_length)return 0;
+    unsigned base=10,index=0;
+    if(src->string_length>=2&&src->string[0]=='0'&&src->string[1]=='x'){
+        base=16;index=2;if(index==src->string_length)return 0;
+    }
+    uint64_t n=0;
+    for(;index<src->string_length;index++){
+        unsigned char ch=(unsigned char)src->string[index];unsigned digit;
+        if(ch>='0'&&ch<='9')digit=ch-'0';
+        else if(base==16&&ch>='a'&&ch<='f')digit=ch-'a'+10;
+        else if(base==16&&ch>='A'&&ch<='F')digit=ch-'A'+10;
+        else return 0;
+        if(digit>=base||n>(UINT64_MAX-digit)/base)return 0;
+        n=n*base+digit;
+    }
+    *value=n;return 1;
 }
 static int target(const aml_namespace *ns,cursor *c,frame *f,uint64_t v){
     uint8_t x;if(!byte(c,&x))return 0;
@@ -121,24 +147,34 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         v->string[length]=0;v->string_length=length;v->is_string=1;v->item[0]=0;return 1;
     }
     if(op==0x11){
-        /* Only an exact Generic Register large descriptor + EndTag template.
-         * Other buffers remain unsupported; no hardware access here. */
-        cursor p;uint64_t len;uint8_t data[17];
-        if(!byte(c,&op)||!package(c,&p)||!scalar(ns,&p,f,d+1,&len)||len!=17||
-           (size_t)(p.end-p.p)!=17)return 0;
-        unsigned sum=0;
-        for(unsigned i=0;i<17;i++){if(!byte(&p,&data[i]))return 0;sum+=data[i];}
-        if(data[0]!=0x82||data[1]!=12||data[2]||data[15]!=0x79||(data[16]&&(sum&255)))return 0;
-        v->reg_mask=1;v->reg_meta[0]=(uint32_t)data[3]|(uint32_t)data[4]<<8|
-                                      (uint32_t)data[5]<<16|(uint32_t)data[6]<<24;
-        v->item[0]=0;for(unsigned i=0;i<8;i++)v->item[0]|=(uint64_t)data[7+i]<<(8*i);
-        return 1;
+        /* Recognize the restricted Generic Register resource template first.
+         * Other buffers are retained as bounded inert data, never executed. */
+        cursor raw,p;uint64_t len;uint8_t data[17];
+        if(!byte(c,&op)||!package(c,&raw))return 0;
+        p=raw;
+        if(scalar(ns,&p,f,d+1,&len)&&len==17&&(size_t)(p.end-p.p)==17){
+            unsigned sum=0,ok=1;
+            for(unsigned i=0;i<17;i++)if(!byte(&p,&data[i])){ok=0;break;}else sum+=data[i];
+            if(ok&&data[0]==0x82&&data[1]==12&&!data[2]&&data[15]==0x79&&
+               (!data[16]||!(sum&255))){
+                v->reg_mask=1;v->reg_meta[0]=(uint32_t)data[3]|(uint32_t)data[4]<<8|
+                                             (uint32_t)data[5]<<16|(uint32_t)data[6]<<24;
+                v->item[0]=0;for(unsigned i=0;i<8;i++)v->item[0]|=(uint64_t)data[7+i]<<(8*i);
+                return 1;
+            }
+        }
+        p=raw;
+        if(!scalar(ns,&p,f,d+1,&len)||len>AML_MAX_BUFFER)return 0;
+        size_t bytes=(size_t)(p.end-p.p);
+        if(bytes>len)return 0;
+        for(size_t i=0;i<bytes;i++)if(!byte(&p,&v->buffer[i]))return 0;
+        v->buffer_length=(unsigned)len;v->is_buffer=1;v->item[0]=0;return p.p==p.end;
     }
     if(op==0x12){
         cursor p;uint8_t n;if(!byte(c,&op)||!package(c,&p)||!byte(&p,&n)||n>AML_MAX_PACKAGE)return 0;
         v->count=n;v->is_package=1;
         for(unsigned i=0;i<n;i++){
-            aml_value x;if(!expr(ns,&p,f,d+1,&x)||x.count!=1||x.is_package||x.is_string)return 0;
+            aml_value x;if(!expr(ns,&p,f,d+1,&x)||x.count!=1||x.is_package||x.is_string||x.is_buffer)return 0;
             v->item[i]=x.item[0];
             if(x.reg_mask){v->reg_mask|=1u<<i;v->reg_meta[i]=x.reg_meta[0];}
         }
@@ -173,6 +209,11 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
             bit++;
         }
         v->item[0]=bit;return target(ns,c,f,bit);
+    }
+    if(op==0x99){
+        aml_value src;uint64_t n;
+        if(!byte(c,&op)||!expr(ns,c,f,d+1,&src)||!to_integer(&src,&n)||!target(ns,c,f,n))return 0;
+        v->item[0]=n;return 1;
     }
     if(op==0x75||op==0x76){
         uint8_t slot;if(!byte(c,&op)||!byte(c,&slot)||!f)return 0;
