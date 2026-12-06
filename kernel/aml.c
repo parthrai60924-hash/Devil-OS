@@ -170,6 +170,23 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         for(size_t i=0;i<bytes;i++)if(!byte(&p,&v->buffer[i]))return 0;
         v->buffer_length=(unsigned)len;v->is_buffer=1;v->item[0]=0;return p.p==p.end;
     }
+    if(op==0x5b){
+        uint8_t ext;uint64_t a,r=0;
+        if(!byte(c,&op)||!byte(c,&ext)||!scalar(ns,c,f,d+1,&a))return 0;
+        if(ext==0x28){
+            uint64_t scale=1;
+            for(unsigned i=0;i<16;i++){
+                unsigned digit=(unsigned)((a>>(4*i))&15u);
+                if(digit>9||r>UINT64_MAX-digit*scale)return 0;
+                r+=digit*scale;scale*=10;
+            }
+        }else if(ext==0x29){
+            if(a>9999999999999999ull)return 0;
+            for(unsigned i=0;i<16;i++){r|=(a%10)<<(4*i);a/=10;}
+        }else return 0;
+        if(!target(ns,c,f,r))return 0;
+        v->item[0]=r;return 1;
+    }
     if(op==0x12){
         cursor p;uint8_t n;if(!byte(c,&op)||!package(c,&p)||!byte(&p,&n)||n>AML_MAX_PACKAGE)return 0;
         v->count=n;v->is_package=1;
@@ -185,6 +202,13 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         if(op<=0x67)v->item[0]=f->local[op-0x60];
         else if(op-0x68u<f->argc)v->item[0]=f->arg[op-0x68];else return 0;
         return 1;
+    }
+    if(op==0x92&&c->end-c->p>=2&&
+       (c->p[1]==0x93||c->p[1]==0x94||c->p[1]==0x95)){
+        uint8_t compare;uint64_t a,b;
+        if(!byte(c,&op)||!byte(c,&compare)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
+        int result=compare==0x93?(a!=b):compare==0x94?(a<=b):(a>=b);
+        v->item[0]=result?UINT64_MAX:0;return 1;
     }
     if(op==0x80||op==0x92){
         uint64_t a;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a))return 0;
