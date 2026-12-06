@@ -153,3 +153,7 @@ echo "SMP migration ownership and retired stack tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-ap-restart-test.c kernel/acpi_ap_restart.c kernel/acpi_s3.c kernel/acpi_s3_wake.S -o "$tmp/acpi-ap-restart-test"
 "$tmp/acpi-ap-restart-test"
 echo "AP restart trampoline and fail-closed recovery sequencing tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-pcc-extended-test.c kernel/acpi_pcc.c -o "$tmp/acpi-pcc-extended-test"
+"$tmp/acpi-pcc-extended-test"
+echo "PCC Type 3–5 transport and ownership tests passed."
