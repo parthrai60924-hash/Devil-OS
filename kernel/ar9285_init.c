@@ -114,6 +114,17 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
     }
     return program_rf(io,m,c->transport->channel);
 }
+/* Intersect authenticated local rules with existing platform restrictions. */
+static int verified_policy(const ar9285_init_config *c,ar9285_power_policy *p){
+    if(!c||!c->policy||c->indoor>1)return 0;
+    *p=*c->policy;
+    if(!ar9285_reg_apply_verified(p,c->country,(int)c->indoor))return 0;
+    p->local_channels &= c->policy->local_channels;
+    p->passive_channels |= c->policy->passive_channels;
+    for(unsigned i=0;i<13;i++)if(c->policy->local_eirp[i]<p->local_eirp[i])
+        p->local_eirp[i]=c->policy->local_eirp[i];
+    return p->local_channels!=0;
+}
 /* Serialized, explicit initialization entry point. Never start DMA before
  * authenticated policy, board setup, calibration and RF verification. */
 int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_transport *out){
@@ -128,12 +139,14 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
        c->legacy->channel!=t->channel||(c->ht&&(c->ht->primary!=t->channel||c->ht->secondary)))return 0;
     ar9285_info b;ar9285_tables tables;ar9285_pdadc pd;
     unsigned rev;int limit;
+    ar9285_power_policy authenticated;
+    if(!verified_policy(c,&authenticated))goto error;
     if(!ar9285_revision(io->read(io->ctx,0x4020),&rev)||rev!=2||
        !ar9285_eeprom_read_info(c->eeprom,c->eeprom_ctx,&b))goto error;
     b.revision=rev;
     if(b.rf_silent&1u)goto error; /* no GPIO RF-kill implementation */
     if(!ar9285_read_tables(c->eeprom,c->eeprom_ctx,&tables)||
-       !ar9285_power_limit(&b,c->policy,t->channel,c->requested,&limit)||
+       !ar9285_power_limit(&b,&authenticated,t->channel,c->requested,&limit)||
        !ar9285_generate_pdadc(&tables,t->channel,&pd))goto error;
     s->state=AR9285_INIT_VALIDATED;
     if(io->read(io->ctx,0x0840)!=0||
@@ -148,8 +161,8 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
        !ar9285_iq_calibrate(io)||!ar9285_noise_measure(io,&s->noise_dbm))goto error;
     s->state=AR9285_INIT_CALIBRATED;
     if(!ar9285_program_pdadc(io,&pd)||
-       !ar9285_program_legacy_power(io,&b,c->policy,c->legacy,limit)||
-       (c->ht&&!ar9285_program_ht_power(io,&b,c->policy,c->ht,limit,limit)))goto error;
+       !ar9285_program_legacy_power(io,&b,&authenticated,c->legacy,limit)||
+       (c->ht&&!ar9285_program_ht_power(io,&b,&authenticated,c->ht,limit,limit)))goto error;
     s->state=AR9285_INIT_POWER;
     /* RF quality and board-dependent power mapping must be verified before
      * the MAC can emit automatic acknowledgements or data frames. */
@@ -176,9 +189,11 @@ int ar9285_switch_channel(const ar9285_init_config *c,unsigned channel,
        e->state==AR9285_DMA_FAULT||c->high_power>1)return 0;
     /* Reject forbidden channels before touching the active radio. The EEPROM
      * identity is checked again by initialize after stopping DMA. */
+    ar9285_power_policy authenticated;
+    if(!verified_policy(c,&authenticated))return 0;
     unsigned bit=1u<<(channel-1);
-    if(!(c->policy->board_channels&c->policy->local_channels&bit)||
-       (c->policy->passive_channels&bit))return 0;
+    if(!(authenticated.board_channels&authenticated.local_channels&bit)||
+       (authenticated.passive_channels&bit))return 0;
     *out=(wifi_transport){0};
     s->state=AR9285_INIT_OFF;s->failed_stage=0;s->noise_dbm=0;s->pa_offset=0;
     if(!ar9285_transport_stop(t)){
