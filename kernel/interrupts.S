@@ -197,6 +197,12 @@ x86_write_hwp_request_safe:
 .global x86_write_amd_cppc_request_safe
 x86_write_amd_cppc_request_safe:
     movl $0xc00102b3, %ecx
+    jmp .Lsafe_wrmsr_value
+
+/* Fixed legacy P-state command register, not a P-state definition writer. */
+.global x86_write_amd_pstate_safe
+x86_write_amd_pstate_safe:
+    movl $0xc0010062, %ecx
 .Lsafe_wrmsr_value:
     movl %edi, %eax
     movq %rdi, %rdx
