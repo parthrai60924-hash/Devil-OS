@@ -38,7 +38,7 @@ static size_t reply(wifi_wpa3 *s,uint8_t *out,size_t cap,const uint8_t *in,int m
     if(cap<n)return 0;
     wifi_secure_zero(out,n);out[0]=in[0];out[1]=3;out[2]=(n-4)>>8;out[3]=n-4;out[4]=2;out[5]=m2?1:3;out[6]=8;
     cp(out+9,in+9,8);
-    if(m2){cp(out+17,s->snonce,32);out[98]=sizeof rsn;cp(out+99,rsn,sizeof rsn);}
+    if(m2){cp(out+17,s->snonce,32);out[98]=sizeof rsn;cp(out+99,rsn,sizeof rsn);out[120]|=(uint8_t)(s->local_spp>>8);}
     uint8_t tag[16];int ok=wifi_aes_cmac(s->ptk,out,n,tag);if(ok)cp(out+81,tag,16);wifi_secure_zero(tag,16);return ok?n:0;
 }
 static int mic(const wifi_wpa3 *s,const uint8_t *in,size_t n){
@@ -52,7 +52,8 @@ static int keys(wifi_wpa3 *s,const uint8_t *p,size_t n){
         if(p[i]==221&&(i+1==n||p[i+1]==0)){for(size_t j=i+1;j<n;j++)if(p[j])goto end;break;}
         if(n-i<2||p[i+1]>n-i-2)goto end;
         unsigned len=p[i+1];const uint8_t *v=p+i+2;
-        if(p[i]==48){if((seen&1)||len+2!=sizeof rsn||!eq(p+i,rsn,sizeof rsn))goto end;seen|=1;}
+        if(p[i]==48){uint8_t expected[sizeof rsn];cp(expected,rsn,sizeof rsn);expected[21]|=(uint8_t)(s->ap_spp>>8);
+            if((seen&1)||len+2!=sizeof rsn||!eq(p+i,expected,sizeof expected))goto end;seen|=1;}
         else if(p[i]==221&&len>=4&&v[0]==0&&v[1]==15&&v[2]==172){
             if(v[3]==1){
                 if((seen&2)||len!=22||(v[4]&0xf8)||v[5]||!(v[4]&3))goto end;

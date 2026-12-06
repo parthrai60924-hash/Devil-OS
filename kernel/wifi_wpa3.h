@@ -8,6 +8,7 @@ typedef struct {
     uint8_t pmk[32],pmkid[16],ap[6],sta[6],anonce[32],snonce[32],ptk[48],gtk[16],igtk[16],last_m3[16];
     uint64_t replay,ipn,group_rsc;
     unsigned state,gtk_id,igtk_id,pmk_valid;
+    unsigned ap_spp,local_spp; /* RSN capability bits 10 and 11 */
 } wifi_wpa3;
 int wifi_wpa3_begin(wifi_wpa3 *,wifi_sae_session *);
 int wifi_wpa3_begin_nonce(wifi_wpa3 *,wifi_sae_session *,const uint8_t [32]);
