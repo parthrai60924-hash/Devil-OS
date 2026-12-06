@@ -2,7 +2,7 @@
 #define DEVIL_ACPI_PCC_H
 #include <stdint.h>
 #include <stddef.h>
-/* ACPI PCCT type 0, polling, SystemMemory doorbell only. Caller authorizes
+/* ACPI PCCT types 0-2, polling (no completion IRQ requested), SystemMemory doorbell only. Caller authorizes
  * physical access, owns the channel exclusively, and supplies monotonic time.
  * Never reissue a timed-out command; the firmware may still own the channel. */
 typedef struct {
@@ -14,7 +14,7 @@ typedef struct {
 } acpi_pcc_io;
 typedef struct {
     uint64_t base,length,doorbell,preserve,set,interval_us,timeout_us,last_complete;
-    unsigned id,bytes,ready,issued,failed;
+    unsigned id,type,bytes,ready,issued,failed;
     acpi_pcc_io io;
 } acpi_pcc;
 int acpi_pcc_open(acpi_pcc *,const uint8_t *,size_t,unsigned,const acpi_pcc_io *);
