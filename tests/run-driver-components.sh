@@ -180,3 +180,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-engine-test.c kernel/ar9285_engine.c -o "$tmp/ar9285-engine-test"
 "$tmp/ar9285-engine-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-transport-test.c kernel/ar9285_transport.c kernel/ar9285_engine.c kernel/ar9285_dma.c -o "$tmp/ar9285-transport-test"
+"$tmp/ar9285-transport-test"
