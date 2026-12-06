@@ -12,6 +12,9 @@ void xhci_poll(void);
 unsigned xhci_device_count(void);
 int xhci_device_info(unsigned slot,unsigned *speed,unsigned *root_port,unsigned *route);
 int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,unsigned value,unsigned index,void *data,unsigned length,unsigned *actual);
+/* Switch one configured interface and atomically replace its xHCI endpoints.
+ * Calls must be serialized in the main loop, like the transfer APIs. */
+int xhci_set_interface(unsigned slot,unsigned interface_number,unsigned alternate_setting);
 int xhci_bulk_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
 
 int xhci_interrupt_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
