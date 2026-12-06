@@ -31,6 +31,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_scan.o \
           build/kernel/wifi_crypto.o \
           build/kernel/wifi_aes.o \
+          build/kernel/wifi_wpa2.o \
           build/kernel/wifi_station.o \
           build/kernel/framebuffer.o \
           build/kernel/gui.o \
