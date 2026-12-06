@@ -4,9 +4,11 @@ Enabled by the existing USB Test boot entry. Supports one controller, up to 16 a
 
 Standard xHCI speed IDs 1–4, EP0 control, bulk IN/OUT, interrupt IN/OUT, and bounded one-packet isochronous transfers are implemented. SuperSpeed companion descriptors are validated. Boot HID uses independent per-slot/endpoint input state. Non-control endpoint STALL recovery clears USB endpoint halt, resets the controller endpoint and sets its transfer dequeue pointer. The failed application transfer is never automatically replayed.
 
-Public APIs in kernel/xhci.h must run serially in the main loop; maximum transfer length is 4096 bytes. Periodic length is additionally limited to the configured service payload. Class drivers remain responsible for protocol framing; do not independently change the address, configuration, alternate setting or endpoint state. A timeout quarantines the device until Disable Slot is confirmed.
+Public APIs in kernel/xhci.h must run serially in the main loop; maximum transfer length is 4096 bytes. Periodic length is additionally limited to the configured service payload. Class drivers remain responsible for protocol framing. Use `xhci_set_interface()` to change an interface alternate setting; direct standard SET_CONFIGURATION/SET_INTERFACE control requests are blocked. A timeout quarantines the device until Disable Slot is confirmed.
 
 A SuperSpeed SCSI Bulk-Only Transport interface is probed with a read-only INQUIRY command and checked CSW during the opt-in USB Test boot. It performs no disk sector writes or reads.
+
+Alternate-setting selection is implemented for bounded endpoint descriptors. It prepares new endpoint contexts, issues Configure Endpoint before SET_INTERFACE, retains unchanged endpoint contexts, and quarantines the device if either step fails. The host fixture exercises an alternate bulk endpoint, switching back to the zero-endpoint setting, and rejection of a missing setting. Live background endpoints are not switched. QEMU and physical alternate-setting verification remain pending.
 
 ## Verification
 
@@ -17,7 +19,7 @@ A SuperSpeed SCSI Bulk-Only Transport interface is probed with a read-only INQUI
 
 ## Remaining limitations
 
-No alternate-setting selection, continuous or high-bandwidth isochronous scheduling, streams, USB 3.2 custom speed-ID mapping, arbitrary HID report parsing, multiple host controllers, fully generalized hub/TT support or complete mass-storage class driver. Polling may block briefly on control requests. The implementation is experimental and not certified for real hardware.
+Continuous or high-bandwidth isochronous scheduling, streams, USB 3.2 custom speed-ID mapping, arbitrary HID report parsing, multiple host controllers, fully generalized hub/TT support and a complete mass-storage class driver remain unsupported. Polling may block briefly on control requests. The implementation is experimental and not certified for real hardware.
 
 Latest run 47629583476 failed the USB unplug/replug slot-release marker while the guest PIT was stalled. xHCI polling, delays and command deadlines now use the existing HPET-backed monotonic clock instead of scheduler ticks. Host fixture supplies a stalled PIT and advancing monotonic clock. EHCI descriptor build/test is no longer skipped merely because an earlier USB test fails; the subsequent bulk case still requires its own successful boot. Retest required.
 
