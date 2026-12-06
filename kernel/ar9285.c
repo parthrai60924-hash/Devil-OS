@@ -1,6 +1,6 @@
 /* Experimental AR9285 PCIe hardware identity diagnostic.
  * Limited wake diagnostic only; no DMA enablement, RF calibration, TX or RX.
- * Only inspect firmware-enabled controllers with bus mastering off.
+ * Use firmware-assigned BARs and temporarily enable memory decoding.
  * References: ath9k PCI EEPROM transaction and AR9002 register definitions. */
 #include "ar9285.h"
 #include "ar9285_reset.h"
@@ -46,6 +46,29 @@ static int read_word(void *ctx,unsigned offset,uint16_t *out){
     }
     return 0;
 }
+/* Serialized early-boot access only. Do not claim a bus-mastering device,
+ * relocate BARs, or enable DMA during diagnostics. Restore PCI command
+ * state on every exit; the active driver must own its own configuration. */
+static volatile uint32_t *pci_prepare(const pci_device_t *d,uint16_t *saved){
+    if(!d||d->header_type!=0||pci_config_read32(d,0)!=0x002b168cu)return 0;
+    uint16_t cmd=pci_read_command(d);
+    if(cmd==UINT16_MAX||(cmd&4))return 0;
+    uint64_t bar=pci_mmio_bar0(d);
+    if(!bar||(bar&4095)||bar>UINT64_MAX-0x8000)return 0;
+    volatile uint32_t *r=mmio_map_boot_window(bar,0x8000);
+    if(!r)return 0;
+    *saved=cmd;
+    if(!(cmd&2))pci_write_command(d,cmd|2u);
+    if(pci_read_command(d)!=(uint16_t)(cmd|2u)){
+        pci_write_command(d,cmd);
+        return 0;
+    }
+    return r;
+}
+static int pci_restore(const pci_device_t *d,uint16_t saved){
+    if(pci_read_command(d)!=saved)pci_write_command(d,saved);
+    return pci_read_command(d)==saved;
+}
 int ar9285_probe(void){
     if(good)return 1;
     status="AR9285 NOT PRESENT";
@@ -53,19 +76,17 @@ int ar9285_probe(void){
         const pci_device_t *d=pci_device_get(i);
         if(!d||d->vendor_id!=0x168c||d->device_id!=0x002b||d->class_code!=2||d->subclass!=0x80)continue;
         status="AR9285 PRESENT BUT FIRMWARE STATE UNSUPPORTED";
-        uint16_t cmd=pci_read_command(d);
-        if(!(cmd&2)||(cmd&4))break;
-        uint64_t bar=pci_mmio_bar0(d);
-        if(!bar||(bar&4095)||bar>UINT64_MAX-0x8000)break;
-        volatile uint32_t *r=mmio_map_boot_window(bar,0x8000);
+        uint16_t cmd;
+        volatile uint32_t *r=pci_prepare(d,&cmd);
         if(!r)break;
-        if(!ar9285_revision(r[0x4020/4],&info.revision))break;
+        if(!ar9285_revision(r[0x4020/4],&info.revision)){(void)pci_restore(d,cmd);break;}
         uint32_t wake;
-        if(!wake_for_probe(r,&wake)){status="AR9285 WAKE OR FIRMWARE STATE UNSUPPORTED";break;}
+        if(!wake_for_probe(r,&wake)){status="AR9285 WAKE OR FIRMWARE STATE UNSUPPORTED";(void)pci_restore(d,cmd);break;}
         status="AR9285 EEPROM READ OR VALIDATION FAILED";
         /* Mapping is volatile; read_word explicitly restores qualifier. */
         int valid=ar9285_eeprom_read_info(read_word,(void *)r,&info);
         r[0x704c/4]=wake;
+        if(!pci_restore(d,cmd)){status="AR9285 PCI RESTORE FAILED";break;}
         if(!valid)break;
         good=1;status="AR9285 EEPROM VALIDATED - RADIO TX/RX NOT READY";break;
     }
@@ -91,20 +112,19 @@ int ar9285_reset(unsigned mode){
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
         if(!d||d->vendor_id!=0x168c||d->device_id!=0x002b||d->class_code!=2||d->subclass!=0x80)continue;
-        uint16_t cmd=pci_read_command(d);
-        if(!(cmd&2)||(cmd&4))break;
-        uint64_t bar=pci_mmio_bar0(d);
-        if(!bar||(bar&4095)||bar>UINT64_MAX-0x8000)break;
-        volatile uint32_t *r=mmio_map_boot_window(bar,0x8000);
+        uint16_t cmd;
+        volatile uint32_t *r=pci_prepare(d,&cmd);
+        if(!r)break;
         unsigned revision;
-        if(!r||!ar9285_revision(r[0x4020/4],&revision))break;
+        if(!ar9285_revision(r[0x4020/4],&revision)){(void)pci_restore(d,cmd);break;}
         /* Reject active TX/RX and host interface timeouts; no recovery of
          * an already active device is attempted by this entry point. */
         uint32_t tx=r[0x0840/4],cr=r[0x0008/4];
-        if(tx!=0||cr==UINT32_MAX||(cr&4))break;
+        if(tx!=0||cr==UINT32_MAX||(cr&4)){(void)pci_restore(d,cmd);break;}
         good=0;
         ar9285_reset_io io={(void *)r,reset_read,reset_write,reset_delay};
         int ok=ar9285_reset_sequence(&io,mode);
+        if(!pci_restore(d,cmd)){status="AR9285 PCI RESTORE FAILED";return 0;}
         status=ok?"AR9285 RESET COMPLETE - RF/DMA NOT READY":"AR9285 RESET FAILED";
         return ok;
     }
