@@ -4,7 +4,7 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 
 | Driver | Implemented and verified scope | Remaining |
 |---|---|---|
-| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | Multiple devices, hubs, hotplug, USB3, arbitrary HID |
+| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | New experimental multi-slot, hub and SuperSpeed code; VM/physical verification, hotplug, arbitrary HID and other transfer types pending |
 | EHCI | QEMU high-speed device descriptor and BOT bulk read verified in strict run 47611732887 | Periodic and split transfers, hubs, companion controllers, general USB stack |
 | AHCI / NVMe | QEMU sector read, marked disposable image write/flush/readback; new opt-in writable DVFS on marked 64 MiB media awaiting persistence test | General writable DVFS on arbitrary disks, persistent controller ownership, broader devices |
 | RTL8139 / VirtIO net | QEMU DHCP | Wider hardware and modern VirtIO transport |
@@ -71,3 +71,6 @@ ACPI follow-up: bounded AML If/Else/While/Break/Continue and root method invocat
 
 
 Added narrow WPA3-only MAC station controller bridging strict beacon suite selection, native SAE authentication frame bodies, association request/response and initial EAPOL frames through M4-confirmed CCMP/PMF activation. Synthetic native peer fixture exercises the path without radio hardware. Still not complete: strict fixed RSN/rate profile, no live transport, association retries or full post-association dispatcher, no general robust-action support, no independent H2E known-answer or real AP tests. New tests require verification; no production credentials.
+
+
+xHCI update: experimental per-slot state, boot-time root/hub enumeration, SuperSpeed endpoint companion parsing, control and bulk APIs (4 KiB bounded bounce buffers), separate HID endpoint rings, and host fixtures for ring wrap, event routing and bulk completion. QEMU regression/physical hardware validation pending. See USB-XHCI.md for supported limits and smoke commands.

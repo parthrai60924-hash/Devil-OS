@@ -12,6 +12,9 @@ p = argparse.ArgumentParser()
 p.add_argument("iso")
 p.add_argument("--usb", action="store_true")
 p.add_argument("--mouse", action="store_true")
+p.add_argument("--usb-multi", action="store_true")
+p.add_argument("--usb-hub", action="store_true")
+p.add_argument("--usb-super", action="store_true")
 p.add_argument("--ehci", action="store_true")
 p.add_argument("--ehci-bulk", action="store_true")
 p.add_argument("--storage", choices=["ahci","nvme"])
@@ -30,7 +33,18 @@ with tempfile.TemporaryDirectory() as td:
            "-serial", "file:" + str(log), "-monitor", "none",
            "-qmp", "unix:" + sock + ",server=on,wait=off", "-nic", "none",
            "-no-reboot", "-no-shutdown"]
-    if a.usb or a.mouse:
+    if a.usb_multi or a.usb_hub or a.usb_super:
+        cmd += ["-device", "qemu-xhci,id=xhci"]
+        if a.usb_hub:
+            cmd += ["-device","usb-hub,bus=xhci.0,port=1","-device","usb-kbd,bus=xhci.0,port=1.1","-device","usb-mouse,bus=xhci.0,port=1.2"]
+        elif a.usb_super:
+            fixture=pathlib.Path(td)/"usb3.img"
+            with fixture.open("wb") as f:
+                f.truncate(8*1024*1024)
+            cmd += ["-drive","if=none,id=usb3fixture,format=raw,file="+str(fixture)+",snapshot=on","-device","usb-storage,bus=xhci.0,drive=usb3fixture"]
+        else:
+            cmd += ["-device","usb-kbd,bus=xhci.0","-device","usb-mouse,bus=xhci.0"]
+    elif a.usb or a.mouse:
         cmd += ["-device", "qemu-xhci,id=xhci", "-device", ("usb-mouse" if a.mouse else "usb-kbd")+",bus=xhci.0"]
     if a.ehci or a.ehci_bulk or a.storage:
         disk=pathlib.Path(td)/"test.img"
@@ -83,6 +97,15 @@ with tempfile.TemporaryDirectory() as td:
         if a.audio:
             wait_for("AUDIO: capture DMA smoke passed.", 5)
             print("QEMU HDA input DMA smoke passed (silent virtual source, not a live microphone)")
+        if a.usb_super:
+            wait_for("USB: xHCI SuperSpeed device configured.", 5)
+            print("QEMU SuperSpeed enumeration passed (not bulk I/O)")
+        if a.usb_multi or a.usb_hub:
+            wait_for("USB: xHCI boot keyboard configured.", 5)
+            wait_for("USB: xHCI boot mouse configured.", 5)
+            if a.usb_hub:
+                wait_for("USB: xHCI hub enumerated.", 5)
+            print("QEMU multiple USB device enumeration passed")
         if a.usb or a.mouse:
             wait_for("USB: xHCI boot "+("mouse" if a.mouse else "keyboard")+" configured.", 2)
             with socket.socket(socket.AF_UNIX) as s:
