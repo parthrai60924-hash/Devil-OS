@@ -57,7 +57,6 @@ jobs:
       - name: BIOS desktop boot test
         run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/DEVIL-OS.iso
       - name: Experimental USB keyboard test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 2/' boot/limine.conf > build/usb-test.conf
@@ -66,7 +65,6 @@ jobs:
           DEVIL_BOOT_CONFIG=build/usb-test.conf DEVIL_ISO_OUTPUT=build/usb-test.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/usb-test.iso --usb
       - name: Experimental graphics scanout test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 7/' boot/limine.conf > build/gpu-test.conf
@@ -78,51 +76,45 @@ jobs:
           sed 's/default_entry: 1/default_entry: 8/' boot/limine.conf > build/network-test.conf
           DEVIL_BOOT_CONFIG=build/network-test.conf DEVIL_ISO_OUTPUT=build/network-test.iso bash scripts/build-iso.sh
       - name: RTL8139 DHCP test
-        continue-on-error: true
         run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/network-test.iso --net rtl8139
       - name: Legacy VirtIO DHCP test
-        continue-on-error: true
         run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/network-test.iso --net virtio
       - name: USB mouse movement test
-        continue-on-error: true
         run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/usb-test.iso --mouse
       - name: EHCI descriptor test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 9/' boot/limine.conf > build/ehci-test.conf
           DEVIL_BOOT_CONFIG=build/ehci-test.conf DEVIL_ISO_OUTPUT=build/ehci-test.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/ehci-test.iso --ehci
+      - name: Experimental EHCI bulk storage read
+        if: always()
+        run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/ehci-test.iso --ehci-bulk
       - name: AHCI read-only sector test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 3/' boot/limine.conf > build/ahci-test.conf
           DEVIL_BOOT_CONFIG=build/ahci-test.conf DEVIL_ISO_OUTPUT=build/ahci-test.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/ahci-test.iso --storage ahci
       - name: NVMe read-only sector test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 4/' boot/limine.conf > build/nvme-test.conf
           DEVIL_BOOT_CONFIG=build/nvme-test.conf DEVIL_ISO_OUTPUT=build/nvme-test.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/nvme-test.iso --storage nvme
       - name: AHCI disposable write test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 10/' boot/limine.conf > build/ahci-write.conf
           DEVIL_BOOT_CONFIG=build/ahci-write.conf DEVIL_ISO_OUTPUT=build/ahci-write.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/ahci-write.iso --storage ahci --write
       - name: NVMe disposable write test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 11/' boot/limine.conf > build/nvme-write.conf
           DEVIL_BOOT_CONFIG=build/nvme-write.conf DEVIL_ISO_OUTPUT=build/nvme-write.iso bash scripts/build-iso.sh
           python3 tests/qemu-smoke.py build/nvme-write.iso --storage nvme --write
       - name: HDA virtual input DMA test
-        continue-on-error: true
         run: |
           cd DEVIL-OS
           sed 's/default_entry: 1/default_entry: 12/' boot/limine.conf > build/audio-test.conf

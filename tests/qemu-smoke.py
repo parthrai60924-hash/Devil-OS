@@ -13,6 +13,7 @@ p.add_argument("iso")
 p.add_argument("--usb", action="store_true")
 p.add_argument("--mouse", action="store_true")
 p.add_argument("--ehci", action="store_true")
+p.add_argument("--ehci-bulk", action="store_true")
 p.add_argument("--storage", choices=["ahci","nvme"])
 p.add_argument("--write", action="store_true")
 p.add_argument("--audio", action="store_true")
@@ -30,13 +31,13 @@ with tempfile.TemporaryDirectory() as td:
            "-no-reboot", "-no-shutdown"]
     if a.usb or a.mouse:
         cmd += ["-device", "qemu-xhci,id=xhci", "-device", ("usb-mouse" if a.mouse else "usb-kbd")+",bus=xhci.0"]
-    if a.ehci or a.storage:
+    if a.ehci or a.ehci_bulk or a.storage:
         disk=pathlib.Path(td)/"test.img"
         with disk.open("wb") as f:
             f.write(b"DEVIL-OS-DISPOSABLE-WRITE-TEST-V1" if a.write else b"DEVILTEST")
             f.truncate(64*1024*1024)
         cmd += ["-drive", "if=none,id=fixture,format=raw,file="+str(disk)+",snapshot=on"]
-        if a.ehci:
+        if a.ehci or a.ehci_bulk:
             cmd += ["-device","usb-ehci,id=ehci","-device","usb-storage,bus=ehci.0,drive=fixture"]
         elif a.storage=="ahci":
             cmd += ["-device","ich9-ahci,id=ahci","-device","ide-hd,bus=ahci.0,drive=fixture"]
@@ -69,9 +70,12 @@ with tempfile.TemporaryDirectory() as td:
         if a.net:
             wait_for("NETWORK: DHCP smoke passed.", 5)
             print("QEMU "+a.net+" DHCP smoke passed")
-        if a.ehci:
+        if a.ehci or a.ehci_bulk:
             wait_for("USB: EHCI high-speed device descriptor received.", 5)
             print("QEMU EHCI descriptor smoke passed")
+            if a.ehci_bulk:
+                wait_for("USB: EHCI bulk storage sector verified.", 10)
+                print("QEMU EHCI bulk storage read passed")
         if a.storage:
             wait_for("STORAGE: fixture write, flush and readback passed." if a.write else "STORAGE: test sector marker verified.", 5)
             print("QEMU "+a.storage+(" write/flush/readback smoke passed" if a.write else " read smoke passed"))
