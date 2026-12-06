@@ -20,13 +20,14 @@ typedef struct {
     int (*tx)(void *ctx,const uint8_t *frame,size_t n);   /* 1 = accepted by the radio */
     size_t (*rx)(void *ctx,uint8_t *buf,size_t cap);      /* 0 = nothing pending */
     int (*channel)(void *ctx,unsigned channel);           /* optional; 1 = tuned */
+    int (*poll)(void *ctx,uint64_t now_ms); /* optional serialized maintenance */
 } wifi_transport;
 
 typedef enum {WIFI_MGR_IDLE,WIFI_MGR_AUTH,WIFI_MGR_ASSOC,WIFI_MGR_KEYS,WIFI_MGR_CONNECTED,WIFI_MGR_FAILED} wifi_mgr_state_t;
 typedef enum {
     WIFI_MGR_NO_ERROR,WIFI_MGR_ERR_BAD_ARGS,WIFI_MGR_ERR_CHANNEL,WIFI_MGR_ERR_START,
     WIFI_MGR_ERR_TIMEOUT,WIFI_MGR_ERR_REJECTED,WIFI_MGR_ERR_DEAUTH,WIFI_MGR_ERR_SA_QUERY,
-    WIFI_MGR_ERR_REKEY,WIFI_MGR_ERR_TX
+    WIFI_MGR_ERR_REKEY,WIFI_MGR_ERR_TX,WIFI_MGR_ERR_TRANSPORT
 } wifi_mgr_reason_t;
 
 #define WIFI_MGR_AUTH_TIMEOUT_MS 300u
