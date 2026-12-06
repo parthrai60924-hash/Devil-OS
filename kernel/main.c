@@ -144,10 +144,10 @@ static void report_amd_tctl(void){
 }
 
 /* Opt-in AP power service. APs own their local MSRs, never enter the
- * BSP scheduler, and never touch PCI or the serial driver. xAPIC only. */
+ * BSP scheduler, and never touch PCI or the serial driver. */
 __attribute__((used, section(".requests")))
 static volatile struct limine_mp_request power_mp={
-    .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=0
+    .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=1
 };
 enum {POWER_AP_MAX=64, POWER_IPI=0xf1};
 enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2};
@@ -158,6 +158,11 @@ static struct __attribute__((packed)){
 static uint16_t power_ap_cs;
 static uint64_t power_ap_cr3;
 static volatile uint32_t *power_lapic __attribute__((used));
+static unsigned power_x2;
+static uint64_t power_apic_read_msr(unsigned reg){uint32_t a,d;__asm__ volatile("rdmsr":"=a"(a),"=d"(d):"c"(reg));return ((uint64_t)d<<32)|a;}
+static void power_apic_write_msr(unsigned reg,uint64_t val){__asm__ volatile("wrmsr"::"c"(reg),"a"((uint32_t)val),"d"((uint32_t)(val>>32)):"memory");}
+static uint32_t power_lapic_read(unsigned reg){return power_x2?(uint32_t)power_apic_read_msr(0x800u+(reg>>4)):power_lapic[reg/4];}
+static void power_lapic_write(unsigned reg,uint32_t val){if(power_x2)power_apic_write_msr(0x800u+(reg>>4),val);else power_lapic[reg/4]=val;}
 extern int x86_read_msr_safe(uint32_t,uint64_t *);
 static struct {
     unsigned ready,seq,ack,command,pressure;
@@ -171,6 +176,19 @@ __attribute__((naked,used)) static void power_ap_irq(void){
     __asm__ volatile("pushq %rax\n"
                      "movq power_lapic(%rip),%rax\n"
                      "movl $0,0xb0(%rax)\n"
+                     "popq %rax\n"
+                     "iretq\n");
+}
+__attribute__((naked,used)) static void power_ap_irq_x2(void){
+    __asm__ volatile("pushq %rax\n"
+                     "pushq %rcx\n"
+                     "pushq %rdx\n"
+                     "movl $0x80b,%ecx\n"
+                     "xorl %eax,%eax\n"
+                     "xorl %edx,%edx\n"
+                     "wrmsr\n"
+                     "popq %rdx\n"
+                     "popq %rcx\n"
                      "popq %rax\n"
                      "iretq\n");
 }
@@ -190,20 +208,20 @@ static void power_ap_entry(struct limine_mp_info *cpu){
     if(i>=POWER_AP_MAX||cs!=power_ap_cs||cr3!=power_ap_cr3)
         for(;;)__asm__ volatile("cli; hlt":::"memory");
     __asm__ volatile("lidt %0"::"m"(power_ap_idt):"memory");
-    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=0x800||
-       (power_lapic[0x20/4]>>24)!=cpu->lapic_id)
+    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=(power_x2?0xc00u:0x800u)||
+       (power_x2?power_lapic_read(0x20):power_lapic_read(0x20)>>24)!=cpu->lapic_id)
         for(;;)__asm__ volatile("cli; hlt":::"memory");
-    unsigned max_lvt=(power_lapic[0x30/4]>>16)&255;
+    unsigned max_lvt=(power_lapic_read(0x30)>>16)&255;
     /* Disable AP-local timer and interrupt sources; only mailbox IPIs wake AP. */
-    power_lapic[0x320/4]|=1u<<16;
-    power_lapic[0x350/4]|=1u<<16;
-    power_lapic[0x360/4]|=1u<<16;
-    if(max_lvt>=3)power_lapic[0x370/4]|=1u<<16;
-    if(max_lvt>=4)power_lapic[0x340/4]|=1u<<16;
-    if(max_lvt>=5)power_lapic[0x330/4]|=1u<<16;
-    if(max_lvt>=6)power_lapic[0x2f0/4]|=1u<<16;
-    power_lapic[0x80/4]=0;
-    power_lapic[0xf0/4]=(power_lapic[0xf0/4]&~255u)|0x1ffu;
+    power_lapic_write(0x320,power_lapic_read(0x320)|(1u<<16));
+    power_lapic_write(0x350,power_lapic_read(0x350)|(1u<<16));
+    power_lapic_write(0x360,power_lapic_read(0x360)|(1u<<16));
+    if(max_lvt>=3)power_lapic_write(0x370,power_lapic_read(0x370)|(1u<<16));
+    if(max_lvt>=4)power_lapic_write(0x340,power_lapic_read(0x340)|(1u<<16));
+    if(max_lvt>=5)power_lapic_write(0x330,power_lapic_read(0x330)|(1u<<16));
+    if(max_lvt>=6)power_lapic_write(0x2f0,power_lapic_read(0x2f0)|(1u<<16));
+    power_lapic_write(0x80,0);
+    power_lapic_write(0xf0,(power_lapic_read(0xf0)&~255u)|0x1ffu);
     cpu_power_caps caps=cpu_power_capabilities();
     power_ap[i].amd=caps.amd;power_ap[i].cppc=caps.amd_cppc;
     __atomic_store_n(&power_ap[i].ready,1,__ATOMIC_RELEASE);
@@ -234,6 +252,7 @@ static void power_ap_entry(struct limine_mp_info *cpu){
     }
 }
 static int power_send_ipi(unsigned lapic){
+    if(power_x2){power_apic_write_msr(0x830,((uint64_t)lapic<<32)|POWER_IPI);return 1;}
     if(lapic>255)return 0;
     uint64_t flags;
     __asm__ volatile("pushfq; popq %0; cli":"=r"(flags)::"memory");
@@ -290,12 +309,15 @@ static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
     uint64_t apic;
     if(!mp||!mp->cpus){serial_print("CPU: Limine MP response unavailable.\r\n");return;}
-    if(mp->flags&1){serial_print("CPU: x2APIC mode is not supported by power service.\r\n");return;}
-    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=0x800){
-        serial_print("CPU: BSP xAPIC disabled or inaccessible.\r\n");return;
+    power_x2=(mp->flags&1)!=0;
+    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=(power_x2?0xc00u:0x800u)){
+        serial_print("CPU: BSP local APIC mode unavailable.\r\n");return;
     }
-    power_lapic=mmio_map_boot_window(apic&UINT64_C(0xffffff000),4096);
-    if(!power_lapic)return;
+    if(!power_x2){
+        power_lapic=mmio_map_boot_window(apic&UINT64_C(0xffffff000),4096);
+        if(!power_lapic)return;
+    }
+    serial_print(power_x2?"CPU: x2APIC power mailbox mode.\r\n":"CPU: xAPIC power mailbox mode.\r\n");
     struct __attribute__((packed)){uint16_t limit;uint64_t base;} bsp_idt;
     __asm__ volatile("sidt %0":"=m"(bsp_idt));
     __asm__ volatile("mov %%cs,%0":"=r"(power_ap_cs));
@@ -305,17 +327,17 @@ static void power_mp_probe(void){
     unsigned char *dst=(unsigned char *)power_gates;
     for(unsigned i=0;i<sizeof(power_gates);i++)dst[i]=src[i];
     /* Use a dedicated AP IDT: no external IRQ ever invokes the BSP scheduler. */
-    for(unsigned i=32;i<255;i++)power_ap_gate(i,power_ap_irq);
+    for(unsigned i=32;i<255;i++)power_ap_gate(i,power_x2?power_ap_irq_x2:power_ap_irq);
     power_ap_idt.limit=sizeof(power_gates)-1;power_ap_idt.base=(uint64_t)power_gates;
     unsigned n=0;
     for(uint64_t i=0;i<mp->cpu_count&&n<POWER_AP_MAX;i++){
         struct limine_mp_info *cpu=mp->cpus[i];
-        if(!cpu||cpu->lapic_id==mp->bsp_lapic_id||cpu->lapic_id>255)continue;
+        if(!cpu||cpu->lapic_id==mp->bsp_lapic_id||(!power_x2&&cpu->lapic_id>255))continue;
         power_ap[n].lapic=cpu->lapic_id;cpu->extra_argument=n++;
         __atomic_store_n(&cpu->goto_address,power_ap_entry,__ATOMIC_RELEASE);
     }
     power_ap_count=n;
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned tries=0;tries<10000000;tries++){
         unsigned ready=0;
         for(unsigned i=0;i<n;i++)ready+=__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE);
