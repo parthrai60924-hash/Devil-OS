@@ -13,7 +13,7 @@ int wifi_link_activate(wifi_link *l,const wifi_wpa2 *w,uint64_t rsc,int sent){
 static const uint8_t snap[]={0xaa,0xaa,3,0,0,0};
 size_t wifi_link_tx(wifi_link *l,const uint8_t *eth,size_t n,uint8_t *out,size_t cap){
     if(!l||!l->ready||l->station.state!=WIFI_KEY_WAIT||!eth||!out||n<14||n>1514||cap<n+34||eth[12]<6||!eq(eth+6,l->station.mac,6))return 0;
-    uint8_t p[1532]={0};p[0]=8;p[1]=1;cp(p+4,l->station.ap,6);cp(p+10,l->station.mac,6);cp(p+16,eth,6);
+    uint8_t p[1532];wifi_secure_zero(p,24);p[0]=8;p[1]=1;cp(p+4,l->station.ap,6);cp(p+10,l->station.mac,6);cp(p+16,eth,6);
     unsigned seq=(l->station.seq++&4095)<<4;p[22]=seq;p[23]=seq>>8;
     cp(p+24,snap,6);cp(p+30,eth+12,n-12);
     size_t len=wifi_ccmp_seal(&l->pairwise,p,n+18,out,cap);wifi_secure_zero(p,sizeof p);return len;
