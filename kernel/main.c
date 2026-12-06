@@ -822,6 +822,11 @@ void kernel_main(void)
 
     gui_draw();
     serial_print("Desktop displayed.\r\n");
+    if(boot_option("power-mp-test")&&desktop_background_ready){
+        if(scheduler_background_selftest())
+            serial_print("CPU: desktop SMP application completion verified.\r\n");
+        else serial_print("CPU: desktop SMP application self-test failed.\r\n");
+    }
     uint64_t last_input_tick=timer_get_ticks(),prev_a=0,prev_r=0;
     unsigned pressure=500;
     int prev_valid=0;
