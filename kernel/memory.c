@@ -392,7 +392,9 @@ static void acpi_scan_madt(const uint8_t *table, unsigned length)
     acpi_local_apics = local;
     acpi_ioapics = io;
     serial_print("ACPI: MADT interrupt topology decoded.\r\n");
-    if (local == 1 && io == 1 && override_count <= 1 && (acpi_u32(table + 40) & 1))
+    /* PIT is routed explicitly to the BSP by timer_enable_ioapic. Multiple
+     * enumerated CPUs do not invalidate a single-IOAPIC legacy IRQ route. */
+    if (local >= 1 && io == 1 && override_count <= 1 && (acpi_u32(table + 40) & 1))
         timer_enable_ioapic(acpi_u32(table + 36), io_base, gsi_base, timer_gsi, timer_flags);
 }
 
