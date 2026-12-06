@@ -14,6 +14,8 @@ int wifi_wpa3_link_activate(wifi_wpa3_link *l,wifi_wpa3 *w,int sent){
         wifi_ccmp_clear(&l->data.pairwise);wifi_ccmp_clear(&l->data.group);
         wifi_ccmp_clear(&l->management);wifi_bip_clear(&l->bip);return 0;
     }
+    for(unsigned i=0;i<16;i++){l->kck[i]=w->ptk[i];l->kek[i]=w->ptk[16+i];}
+    l->rekey_replay=w->replay;
     wifi_wpa3_clear(w);l->active=1;l->data.ready=1;return 1;
 }
 /* Only deauth/disassoc. Returns 1 on authenticated disconnect; all other

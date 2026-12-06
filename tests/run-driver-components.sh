@@ -74,3 +74,6 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 "$tmp/gpu3d-test"
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/test_p256.c kernel/p256.c -o "$tmp/p256-reference-test"
 "$tmp/p256-reference-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-rekey-test.c kernel/wifi_wpa3_rekey.c kernel/wifi_sa_query.c kernel/wifi_wpa3_link.c kernel/wifi_link.c kernel/wifi_ccmp.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c kernel/random.c -lcrypto -o "$tmp/wpa3-rekey-test"
+"$tmp/wpa3-rekey-test"
+echo "WPA3 group rekey and protected SA Query component tests passed."

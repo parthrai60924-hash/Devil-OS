@@ -11,4 +11,5 @@ size_t wifi_ccmp_seal(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
 size_t wifi_ccmp_open(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
 /* Separate management replay domain; narrow fixed-length robust frames. */
 size_t wifi_ccmp_mgmt_open(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
+size_t wifi_ccmp_mgmt_seal(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
 #endif

@@ -42,13 +42,24 @@ size_t wifi_ccmp_open(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_
 /* CCMP management nonce uses bit 4 and retains the management subtype in AAD.
  * Only unfragmented unicast deauth/disassoc, 2-byte reason code. */
 size_t wifi_ccmp_mgmt_open(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
-    if(!s||!s->valid||s->index||!in||!out||in==out||n!=42||cap<26||
-       (in[0]!=0xc0&&in[0]!=0xa0)||(in[1]&0x87)||!(in[1]&0x40)||
+    if(!s||!s->valid||s->index||!in||!out||in==out||(n!=42&&n!=44)||cap<n-16||
+       ((n==42&&in[0]!=0xc0&&in[0]!=0xa0)||(n==44&&in[0]!=0xd0))||(in[1]&0x87)||!(in[1]&0x40)||
        (in[4]&1)||(in[22]&15)||in[26]||in[27]!=0x20)return 0;
     uint64_t pn=in[24]|(uint64_t)in[25]<<8;
     for(unsigned i=0;i<4;i++)pn|=(uint64_t)in[28+i]<<(16+8*i);
     if(pn<=s->rx_pn)return 0;
     uint8_t aad[22],nonce[13];material(in,pn,aad,nonce);aad[0]=in[0];nonce[0]=0x10;
-    if(!wifi_ccm_decrypt(s->key,nonce,aad,22,in+32,2,in+34,out+24))return 0;
-    cp(out,in,24);out[1]&=~0x40u;s->rx_pn=pn;return 26;
+    if(!wifi_ccm_decrypt(s->key,nonce,aad,22,in+32,n-40,in+n-8,out+24))return 0;
+    cp(out,in,24);out[1]&=~0x40u;s->rx_pn=pn;return n-16;
+}
+
+/* Fixed-length SA Query action body only (category 8, request/response). */
+size_t wifi_ccmp_mgmt_seal(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
+    if(!s||!s->valid||s->index||!in||!out||in==out||n!=28||cap<44||in[0]!=0xd0||
+       (in[1]&0xc7)||(in[4]&1)||(in[22]&15)||in[24]!=8||in[25]>1||s->tx_pn>=PN_MAX)return 0;
+    uint64_t pn=++s->tx_pn;cp(out,in,24);out[1]|=0x40;
+    out[24]=pn;out[25]=pn>>8;out[26]=0;out[27]=0x20;
+    for(unsigned i=0;i<4;i++)out[28+i]=pn>>(16+8*i);
+    uint8_t aad[22],nonce[13];material(out,pn,aad,nonce);aad[0]=out[0];nonce[0]=0x10;
+    return wifi_ccm_encrypt(s->key,nonce,aad,22,in+24,4,out+32,out+36)?44:0;
 }
