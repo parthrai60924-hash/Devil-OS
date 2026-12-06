@@ -315,7 +315,23 @@ static const uint32_t phy_ini_0[][2]={
     {0xa250,0x4a000u},
     {0xa358,0x7999aa0eu},
 };
-static const uint32_t phy_ini_1[][2]={
+/*
+ * Copyright (c) 2010-2011 Atheros Communications Inc.
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+/* AR9285 1.2 and XE2.0 2 GHz HT20 gain tables from ath9k. */
+static const uint32_t tx_gain_0[][2]={
     {0xa300,0x0u},
     {0xa304,0x9200u},
     {0xa308,0x10208u},
@@ -338,6 +354,14 @@ static const uint32_t phy_ini_1[][2]={
     {0xa34c,0x3e9dfu},
     {0xa350,0x3e9dfu},
     {0xa354,0x3e9dfu},
+    {0x7814,0x924934a8u},
+    {0x7828,0x26d2491bu},
+    {0x7830,0xedb6d96eu},
+    {0x7838,0xfac68801u},
+    {0x783c,0x1fffeu},
+    {0x7840,0xffeb1a20u},
+    {0x786c,0x48609eb4u},
+    {0x7820,0xc04u},
     {0xa274,0xa21a652u},
     {0xa278,0x39ce739cu},
     {0xa27c,0x50e039cu},
@@ -345,6 +369,123 @@ static const uint32_t phy_ini_1[][2]={
     {0xa398,0x39cu},
     {0xa3dc,0x39ce739cu},
     {0xa3e0,0x39cu},
+};
+static const uint32_t tx_gain_1[][2]={
+    {0xa300,0x0u},
+    {0xa304,0x6200u},
+    {0xa308,0x8201u},
+    {0xa30c,0xb240u},
+    {0xa310,0xd241u},
+    {0xa314,0xf600u},
+    {0xa318,0x12800u},
+    {0xa31c,0x16802u},
+    {0xa320,0x1b805u},
+    {0xa324,0x21a80u},
+    {0xa328,0x28b00u},
+    {0xa32c,0x2ab40u},
+    {0xa330,0x2cd80u},
+    {0xa334,0x33d82u},
+    {0xa338,0x3891eu},
+    {0xa33c,0x3a95eu},
+    {0xa340,0x3e9dfu},
+    {0xa344,0x3e9dfu},
+    {0xa348,0x3e9dfu},
+    {0xa34c,0x3e9dfu},
+    {0xa350,0x3e9dfu},
+    {0xa354,0x3e9dfu},
+    {0x7814,0x924934a8u},
+    {0x7828,0x26d2491bu},
+    {0x7830,0xedb6d96eu},
+    {0x7838,0xfac68803u},
+    {0x783c,0x1fffeu},
+    {0x7840,0xffeb1a20u},
+    {0x786c,0x8609ebeu},
+    {0x7820,0xc00u},
+    {0xa274,0xa216652u},
+    {0xa278,0xe739ce7u},
+    {0xa27c,0x50380e7u},
+    {0xa394,0xe739ce7u},
+    {0xa398,0xe7u},
+    {0xa3dc,0xe739ce7u},
+    {0xa3e0,0xe7u},
+};
+static const uint32_t tx_gain_2[][2]={
+    {0xa300,0x0u},
+    {0xa304,0x9200u},
+    {0xa308,0x10208u},
+    {0xa30c,0x19608u},
+    {0xa310,0x22618u},
+    {0xa314,0x2a6c9u},
+    {0xa318,0x31710u},
+    {0xa31c,0x35718u},
+    {0xa320,0x38758u},
+    {0xa324,0x3c75au},
+    {0xa328,0x4075cu},
+    {0xa32c,0x4475eu},
+    {0xa330,0x4679fu},
+    {0xa334,0x487dfu},
+    {0xa338,0x3891eu},
+    {0xa33c,0x3a95eu},
+    {0xa340,0x3e9dfu},
+    {0xa344,0x3e9dfu},
+    {0xa348,0x3e9dfu},
+    {0xa34c,0x3e9dfu},
+    {0xa350,0x3e9dfu},
+    {0xa354,0x3e9dfu},
+    {0x7814,0x92497ca8u},
+    {0x7828,0x4ad2491bu},
+    {0x7830,0xedb6da6eu},
+    {0x7838,0xdac71441u},
+    {0x783c,0x2481f6feu},
+    {0x7840,0xba5f638cu},
+    {0x786c,0x48609eb4u},
+    {0x7820,0xc04u},
+    {0xa274,0xa21a652u},
+    {0xa278,0x39ce739cu},
+    {0xa27c,0x50e039cu},
+    {0xa394,0x39ce739cu},
+    {0xa398,0x39cu},
+    {0xa3dc,0x39ce739cu},
+    {0xa3e0,0x39cu},
+};
+static const uint32_t tx_gain_3[][2]={
+    {0xa300,0x0u},
+    {0xa304,0x6200u},
+    {0xa308,0x8201u},
+    {0xa30c,0xb240u},
+    {0xa310,0xd241u},
+    {0xa314,0xf600u},
+    {0xa318,0x12800u},
+    {0xa31c,0x16802u},
+    {0xa320,0x1b805u},
+    {0xa324,0x21a80u},
+    {0xa328,0x28b00u},
+    {0xa32c,0x2ab40u},
+    {0xa330,0x2cd80u},
+    {0xa334,0x33d82u},
+    {0xa338,0x3891eu},
+    {0xa33c,0x3a95eu},
+    {0xa340,0x3e9dfu},
+    {0xa344,0x3e9dfu},
+    {0xa348,0x3e9dfu},
+    {0xa34c,0x3e9dfu},
+    {0xa350,0x3e9dfu},
+    {0xa354,0x3e9dfu},
+    {0x7814,0x92497ca8u},
+    {0x7828,0x4ad2491bu},
+    {0x7830,0xedb6da6eu},
+    {0x7838,0xdac71443u},
+    {0x783c,0x2481f6feu},
+    {0x7840,0xba5f638cu},
+    {0x786c,0x8609ebeu},
+    {0x7820,0xc00u},
+    {0xa274,0xa216652u},
+    {0xa278,0xe739ce7u},
+    {0xa27c,0x50380e7u},
+    {0xa394,0xe739ce7u},
+    {0xa398,0xe7u},
+    {0xa3dc,0xe739ce7u},
+    {0xa3e0,0xe7u},
 };
 static const uint32_t phy_ini_2[][2]={
     {0x9808,0x0u},
@@ -439,16 +580,17 @@ static const uint32_t phy_ini_2[][2]={
 static int apply_phy_rows(const ar9285_reset_io *io,const uint32_t rows[][2],unsigned n){
     for(unsigned i=0;i<n;i++){
         io->write(io->ctx,rows[i][0],rows[i][1]);
-        if((i&63u)==63u&&!io->delay(io->ctx,1))return 0;
+        if(rows[i][0]>=0x7800&&rows[i][0]<0x78a0){
+            if(!io->delay(io->ctx,100))return 0;
+        }else if((i&63u)==63u&&!io->delay(io->ctx,1))return 0;
     }
     return 1;
 }
-static int program_phy_defaults(const ar9285_reset_io *io,unsigned high_power){
+static int program_phy_defaults(const ar9285_reset_io *io){
     if(io->read(io->ctx,0x0840)!=0||(io->read(io->ctx,8)&4u))return 0;
     io->write(io->ctx,0x9800,7);
     io->write(io->ctx,0x9830,0);
     if(!apply_phy_rows(io,phy_ini_0,sizeof(phy_ini_0)/sizeof(phy_ini_0[0])))return 0;
-    if(!high_power&&!apply_phy_rows(io,phy_ini_1,sizeof(phy_ini_1)/sizeof(phy_ini_1[0])))return 0;
     return apply_phy_rows(io,phy_ini_2,sizeof(phy_ini_2)/sizeof(phy_ini_2[0]));
 }
 static int rf_bus_acquire(const ar9285_reset_io *io){
@@ -466,6 +608,14 @@ static int rf_bus_acquire(const ar9285_reset_io *io){
 static int rf_bus_release(const ar9285_reset_io *io){
     io->write(io->ctx,0x997c,0);
     return io->read(io->ctx,0x997c)==0;
+}
+
+/* Select the physical gain variant, not a user-selected power boost.
+ * Called under RF bus ownership after the platform baseline is set. */
+static int program_tx_gain(const ar9285_reset_io *io,unsigned high_power,unsigned xe){
+    const uint32_t (*rows)[2]=xe?(high_power?tx_gain_3:tx_gain_2):
+        (high_power?tx_gain_1:tx_gain_0);
+    return apply_phy_rows(io,rows,37);
 }
 
 /* AR9285 4K EEPROM modal baseband configuration (20 MHz).
@@ -530,6 +680,7 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
        (raw[4]|((unsigned)raw[5]<<8))!=b->version||
        raw[18]!=1||raw[19]!=1)return 0;
     for(unsigned i=0;i<6;i++)if(raw[12+i]!=b->mac[i])return 0;
+    if(raw[31]>1||raw[31]!=c->high_power)return 0;
     const uint8_t *m=raw+52;
     unsigned minor=b->version&0xfff;
     unsigned atten=minor>=3?m[10]:23;
@@ -567,7 +718,9 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
         if(io->read(io->ctx,settings[i].reg)!=values[i])return 0;
     }
     if(!rf_bus_acquire(io))return 0;
-    int ok=program_rf(io,m,c->transport->channel);
+    uint32_t chip=io->read(io->ctx,0x7868);
+    int ok=chip!=UINT32_MAX&&program_tx_gain(io,c->high_power,(chip&7u)==1u)&&
+        program_rf(io,m,c->transport->channel);
     int released=rf_bus_release(io);
     return ok&&released;
 }
@@ -610,7 +763,7 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
        (io->read(io->ctx,8)&4u)||!e->bus_master(io->ctx,0))goto error;
     if(!ar9285_reset_sequence(io,AR9285_RESET_WARM))goto error;
     s->state=AR9285_INIT_RESET;
-    if(!program_phy_defaults(io,c->high_power)||
+    if(!program_phy_defaults(io)||
        !c->board_setup(c->platform,&b,&tables,t->channel)||
        !program_board_baseband(c,&b)||!program_station_mac(io,&b))goto error;
     s->state=AR9285_INIT_BOARD;
