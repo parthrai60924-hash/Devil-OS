@@ -130,7 +130,7 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 "$tmp/usb-block-test"
 echo "USB read-only block backend and stale mount rejection tests passed."
 
-clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-cppc-test.c kernel/acpi_cppc.c kernel/aml.c -o "$tmp/acpi-cppc-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-cppc-test.c kernel/acpi_cppc.c kernel/acpi_pcc.c kernel/aml.c -o "$tmp/acpi-cppc-test"
 "$tmp/acpi-cppc-test"
 echo "ACPI direct shared-memory CPPC descriptor and performance-limit tests passed."
 
