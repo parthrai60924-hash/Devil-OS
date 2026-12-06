@@ -1,0 +1,16 @@
+#ifndef DEVIL_GPU3D_H
+#define DEVIL_GPU3D_H
+#include <stdint.h>
+/* Single boot-time owner, serialized caller, no interrupt-context calls. */
+int gpu3d_init(void);
+const char *gpu3d_status(void);
+int gpu3d_context_create(uint32_t ctx);
+int gpu3d_context_destroy(uint32_t ctx);
+int gpu3d_resource_create(uint32_t resource, uint32_t target, uint32_t format,
+                         uint32_t bind, uint32_t width, uint32_t height,
+                         uint32_t depth, uint32_t array_size);
+int gpu3d_resource_attach(uint32_t ctx, uint32_t resource);
+int gpu3d_resource_detach(uint32_t ctx, uint32_t resource);
+int gpu3d_resource_unref(uint32_t resource);
+int gpu3d_submit(uint32_t ctx, const uint32_t *words, unsigned count);
+#endif

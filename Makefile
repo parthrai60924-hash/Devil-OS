@@ -28,6 +28,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/acpi_s5.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
+          build/kernel/gpu3d_protocol.o \
+          build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \
           build/kernel/ar9285_eeprom.o \

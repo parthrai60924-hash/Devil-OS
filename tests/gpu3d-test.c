@@ -1,0 +1,34 @@
+#include "gpu3d.h"
+#include "gpu3d_protocol.h"
+#include <assert.h>
+#include <stdio.h>
+static uint32_t expected_type, expected_ctx, expected_size, seen;
+static int reply=1;
+static int mock(const uint32_t *p,unsigned size){
+    assert(p[0]==expected_type);assert(p[4]==expected_ctx);assert(size==expected_size);
+    assert(p[1]==1);assert(p[2]==++seen);assert(p[3]==0);assert(p[5]==0);
+    switch(p[0]){
+        case 0x200: assert(p[6]==5&&p[7]==0&&p[8]==0x69766564&&p[9]==0x6c);break;
+        case 0x204: assert(p[6]==9&&p[7]==2&&p[8]==1&&p[9]==8&&p[10]==640&&p[11]==480&&p[12]==1&&p[13]==1&&p[17]==0);break;
+        case 0x202: case 0x203: case 0x102: assert(p[6]==9&&p[7]==0);break;
+        case 0x207: assert(p[6]==12&&p[7]==0&&p[8]==1&&p[9]==2&&p[10]==3);break;
+    }
+    return reply;
+}
+static void expect(uint32_t type,uint32_t ctx,uint32_t size){expected_type=type;expected_ctx=ctx;expected_size=size;}
+int main(void){
+    uint32_t words[]={1,2,3};
+    assert(!gpu3d_context_create(1));
+    gpu3d_protocol_bind(mock);
+    assert(!gpu3d_context_create(0));assert(!gpu3d_submit(1,words,1001));assert(!gpu3d_submit(1,0,3));
+    expect(0x200,1,96);assert(gpu3d_context_create(1));
+    expect(0x204,0,72);assert(gpu3d_resource_create(9,2,1,8,640,480,1,1));
+    expect(0x202,1,32);assert(gpu3d_resource_attach(1,9));
+    expect(0x207,1,44);assert(gpu3d_submit(1,words,3));
+    expect(0x203,1,32);assert(gpu3d_resource_detach(1,9));
+    expect(0x102,0,32);assert(gpu3d_resource_unref(9));
+    expect(0x201,1,24);assert(gpu3d_context_destroy(1));
+    reply=0;expect(0x200,2,96);assert(!gpu3d_context_create(2));
+    gpu3d_protocol_bind(0);assert(!gpu3d_submit(1,words,3));
+    puts("GPU3D protocol tests passed (mock transport; no GPU execution)");
+}

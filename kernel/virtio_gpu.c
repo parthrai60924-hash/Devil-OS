@@ -1,7 +1,9 @@
 /* Experimental modern VirtIO PCI 2D scanout, synchronous control queue.
- * CPU rasterization only: no virgl/3D acceleration. */
+ * CPU desktop scanout plus optional experimental VirGL commands. */
 #include <stdint.h>
 #include "virtio_gpu.h"
+#include "gpu3d.h"
+#include "gpu3d_protocol.h"
 #include "pci.h"
 #include "memory.h"
 #include "mmio.h"
@@ -18,7 +20,8 @@ static uint64_t dma,pixels_phys;
 static unsigned width,height;
 static unsigned short last;
 static uint32_t fence_id;
-static int live,failed,shown;
+static int live,failed,shown,virgl,virgl_ready;
+static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes);
 static const pci_device_t *dev;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 static uint32_t r32(unsigned o){return *(volatile uint32_t *)(common+o);}
@@ -55,7 +58,8 @@ static int discover(void){
     if(!spins)return 0;
     common[20]=1;common[20]=3;
     w32(0,1);if(!(r32(4)&1))return 0;
-    w32(8,0);w32(12,0);w32(8,1);w32(12,1);
+    w32(0,0);virgl=(r32(4)&1u)!=0;
+    w32(8,0);w32(12,virgl?1u:0u);w32(8,1);w32(12,1);
     common[20]=11;if(!(common[20]&8))return 0;
     w16(22,0);unsigned q=r16(24);
     if(q<8||r16(28))return 0;
@@ -66,26 +70,30 @@ static int discover(void){
     return 1;
 }
 static void fail(void){
-    failed=1;live=0;
+    failed=1;live=0;virgl_ready=0;gpu3d_protocol_bind(0);
     if(common)common[20]|=128;
     if(dev)pci_write_command(dev,pci_read_command(dev)&~4u);
     /* Retain all DMA pages: controller may still own them. */
 }
 static void prepare(unsigned type){
-    for(unsigned i=0;i<128;i++){req[i]=0;rsp[i]=0;}
+    for(unsigned i=0;i<1024;i++){req[i]=0;rsp[i]=0;}
     req[0]=type;req[1]=1;req[2]=++fence_id;
 }
 static int send(unsigned bytes,unsigned response){
-    if(failed)return 0;
-    desc[0]=(descriptor){dma+512,bytes,1,1};
-    desc[1]=(descriptor){dma+1024,512,2,0};
+    if(failed||bytes<24||bytes>4096)return 0;
+    desc[0]=(descriptor){dma+4096,bytes,1,1};
+    desc[1]=(descriptor){dma+8192,4096,2,0};
     unsigned short at=avail[1];avail[2+at%8]=0;
     fence();avail[1]=at+1;fence();*notify=0;
     uint64_t start=timer_get_ticks();
     for(unsigned i=0;i<10000000;i++){
         if(*used_idx!=(uint16_t)last){
             fence();unsigned id=used[2*(last%8)],len=used[2*(last%8)+1];last++;
-            if(id==0&&len>=24&&len<=512&&rsp[0]==response&&rsp[2]==fence_id)return 1;
+            if(id==0&&len>=24&&len<=4096&&(rsp[1]&1)&&rsp[2]==req[2]&&rsp[3]==req[3]){
+                if(rsp[0]==response)return 1;
+                /* A valid fenced protocol error is not a transport failure. */
+                if(rsp[0]>=0x1200&&rsp[0]<=0x1205)return 0;
+            }
             fail();return 0;
         }
         if(timer_get_ticks()-start>=200)break;
@@ -109,13 +117,13 @@ int virtio_gpu_init(void){
     if(!dev||!memory_get_hhdm_offset())return 0;
     pci_write_command(dev,(pci_read_command(dev)|2u|0x400u)&~4u);
     if(!discover()){fail();return 0;}
-    dma=pmm_alloc_page();if(!dma){fail();return 0;}
+    dma=pmm_alloc_contiguous(3);if(!dma){fail();return 0;}
     uint64_t h=memory_get_hhdm_offset();
     volatile uint8_t *page=(volatile uint8_t *)(h+dma);
-    for(unsigned i=0;i<4096;i++)page[i]=0;
+    for(unsigned i=0;i<12288;i++)page[i]=0;
     desc=(volatile descriptor *)page;avail=(volatile uint16_t *)(page+128);
     used_idx=(volatile uint16_t *)(page+258);used=(volatile uint32_t *)(page+260);
-    req=(volatile uint32_t *)(page+512);rsp=(volatile uint32_t *)(page+1024);
+    req=(volatile uint32_t *)(page+4096);rsp=(volatile uint32_t *)(page+8192);
     avail[0]=1;last=0;
     w64(32,dma);w64(40,dma+128);w64(48,dma+256);w16(28,1);
     pci_write_command(dev,pci_read_command(dev)|4u);common[20]=15;
@@ -137,4 +145,29 @@ int virtio_gpu_init(void){
     if(!send(48,0x1100))return 0;
     if(!framebuffer_set_rgb32(pixels,width,height)){fail();return 0;}
     live=1;serial_print("VIDEO: VirtIO GPU 2D scanout ready.\r\n");return virtio_gpu_present();
+}
+
+/* The 2D and 3D protocols share one device and queue; no second PCI reset.
+ * Boot/main-loop callers must serialize submissions. */
+static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes){
+    if(!live||!virgl||failed||!request||bytes<24||bytes>4096||(bytes&3))return 0;
+    for(unsigned i=0;i<bytes/4;i++)req[i]=request[i];
+    for(unsigned i=0;i<1024;i++)rsp[i]=0;
+    /* Use the transport's unique fence sequence for both 2D and 3D. */
+    req[2]=++fence_id;req[3]=0;
+    return send(bytes,0x1100);
+}
+int gpu3d_init(void){
+    if(virgl_ready)return 1;
+    if(!live||!virgl||failed)return 0;
+    gpu3d_protocol_bind(gpu3d_exchange_shared);
+    if(!gpu3d_context_create(1)||!gpu3d_context_destroy(1)){
+        gpu3d_protocol_bind(0);return 0;
+    }
+    virgl_ready=1;return 1;
+}
+const char *gpu3d_status(void){
+    if(failed)return "GPU transport failed";
+    if(virgl_ready)return "VirGL context ready; rendering unverified";
+    return virgl?"VirGL offered; context unverified":"VirGL unavailable";
 }

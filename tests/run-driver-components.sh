@@ -69,3 +69,8 @@ echo "Native SAE H2E mapping and MAC binding component tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-sae-auth-test.c kernel/wifi_sae_auth.c kernel/wifi_sae_native.c kernel/wifi_sae_h2e.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_sha256.c kernel/wifi_crypto.c -lcrypto -o "$tmp/sae-auth-test"
 "$tmp/sae-auth-test"
 echo "Native legacy and H2E authentication body exchange, token and bounded retry tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu3d-test.c kernel/gpu3d_protocol.c -o "$tmp/gpu3d-test"
+"$tmp/gpu3d-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/test_p256.c kernel/p256.c -o "$tmp/p256-reference-test"
+"$tmp/p256-reference-test"

@@ -20,6 +20,7 @@
 #include "audio.h"
 #include "vga.h"
 #include "virtio_gpu.h"
+#include "gpu3d.h"
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
@@ -189,7 +190,10 @@ void kernel_main(void)
         if(peak)serial_print("AUDIO: nonzero input samples received.\r\n");
     }
     vga_init();
-    if(boot_option("gpu-test")&&virtio_gpu_init()) mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
+    if((boot_option("gpu-test")||boot_option("gpu3d-test"))&&virtio_gpu_init()) {
+        mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
+        if(boot_option("gpu3d-test")) {gpu3d_init();serial_print("GPU3D: ");serial_print(gpu3d_status());serial_print("\r\n");}
+    }
     boot_screen_progress(70);
     keyboard_init();
     if(boot_option("battery-test")) gui_enable_native_battery();
