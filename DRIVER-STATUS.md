@@ -16,6 +16,8 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | Thermal | Guarded Intel DTS | Physical validation, AMD support |
 | Battery | Smart Battery SMBus, opt-in taskbar | ACPI EC/control-method batteries |
 | Touchpad | Opt-in Synaptics PS/2 absolute packets | I2C-HID, multitouch and physical verification |
-| Wi-Fi | Beacon parser and PCI inventory | Radio transport, association, WPA and networking |
+| Wi-Fi | Beacon/RSN parser, portable station authentication/association state, open-network Ethernet encapsulation, WPA2 PMK/PTK and MIC verification components | AR9285 radio transport, real AP connection, complete EAPOL handshake, CCMP, secure entropy, WPA3 and end-to-end tests |
 
 The new EHCI BOT test reads the synthetic DEVILTEST disk only, without write commands. No original or physical disk is attached to the test VM. CI no longer ignores failed driver test steps. Strict run 47611732887 passed all 13 configured QEMU tests. New DVFS persistence tests require verification; inspect the actual Actions logs. Universal, error-free hardware support is not claimed.
+
+Wi-Fi target: Atheros AR9285 PCI 168c:002b (chosen reference target, no hardware driver yet). The station component is not connected to network.c because no radio transport exists. Protected data remains blocked; never present a key-wait station as connected. New software tests use synthetic frames and a public WPA2 known-answer vector. QEMU Ethernet tests do not establish Wi-Fi functionality.

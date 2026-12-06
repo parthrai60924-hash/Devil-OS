@@ -29,6 +29,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/wifi_scan.o \
+          build/kernel/wifi_crypto.o \
+          build/kernel/wifi_station.o \
           build/kernel/framebuffer.o \
           build/kernel/gui.o \
           build/kernel/keyboard.o \
