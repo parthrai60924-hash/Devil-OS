@@ -13,6 +13,8 @@ int acpi_power_reset(void);
 /* Limited static Name(_S5_, Package(...)) recognizer; not an AML interpreter. */
 int acpi_static_s5(const uint8_t *,size_t,unsigned *,unsigned *);
 int acpi_power_aml_available(void);
+/* Caller authorizes byte-level AML region access and retains this policy object. */
+void acpi_power_bind_aml_io(const aml_region_io *);
 int acpi_power_sleep_type(unsigned,unsigned *,unsigned *);
 int acpi_power_s1_available(void);
 /* Requires platform-supplied quiescence, wake setup and restoration. */
