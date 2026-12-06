@@ -186,3 +186,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-rxcal-test.c kernel/ar9285_cal.c -o "$tmp/ar9285-rxcal-test"
 "$tmp/ar9285-rxcal-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-amsdu-test.c kernel/wifi_amsdu.c -o "$tmp/wifi-amsdu-test"
+"$tmp/wifi-amsdu-test"

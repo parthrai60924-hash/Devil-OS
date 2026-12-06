@@ -80,6 +80,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_wpa2_random.o \
           build/kernel/wifi_ccmp.o \
           build/kernel/wifi_link.o \
+          build/kernel/wifi_amsdu.o \
           build/kernel/wifi_station.o \
           build/kernel/framebuffer.o \
           build/kernel/gui.o \
