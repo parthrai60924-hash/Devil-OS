@@ -509,3 +509,15 @@ const char *platform_acpi_line(unsigned index)
 
 unsigned platform_local_apics(void) { return acpi_local_apics; }
 unsigned platform_ioapics(void) { return acpi_ioapics; }
+
+volatile void *memory_acpi_nvs(uint64_t physical,unsigned bytes){
+    const struct limine_memmap_response *map=memory_request.response;
+    if(!map||!map->entries||!hhdm_offset||!physical||!bytes||physical>UINT64_MAX-hhdm_offset)return 0;
+    for(uint64_t i=0;i<map->entry_count;i++){
+        const struct limine_memmap_entry *e=map->entries[i];
+        if(!e||e->type!=LIMINE_MEMMAP_ACPI_NVS||physical<e->base)continue;
+        uint64_t offset=physical-e->base;
+        if(offset<=e->length&&bytes<=e->length-offset)return (volatile void *)(hhdm_offset+physical);
+    }
+    return 0;
+}
