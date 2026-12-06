@@ -16,4 +16,9 @@ int cpu_amd_read_pstate(unsigned *state);
 int cpu_amd_read_cppc(cpu_amd_cppc_info *out);
 /* Opt-in, only if CPPC is already enabled and limits are valid. */
 int cpu_enable_amd_cppc_auto(void);
+/* Desired zero selects autonomous mode; other values obey firmware bounds. */
+int cpu_amd_set_desired(unsigned desired);
+int cpu_amd_governor_target(const cpu_amd_cppc_info *,unsigned pressure,unsigned *);
+int cpu_amd_governor_update(unsigned pressure);
+int cpu_perf_ratio_percent(uint64_t,uint64_t,uint64_t,uint64_t,unsigned *);
 #endif
