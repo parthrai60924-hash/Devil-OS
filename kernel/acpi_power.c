@@ -14,6 +14,23 @@ static unsigned types_a[4],types_b[4];
 static unsigned sleep_mask;
 static acpi_s1_config s1_config;
 static const aml_region_io *aml_io;
+static acpi_cpu_policy_ops cpu_policy_ops;
+static unsigned cpu_policy_pending;
+int acpi_power_bind_cpu_policy(const acpi_cpu_policy_ops *ops){
+    if(cpu_policy_pending||!ops||!ops->save||!ops->restore)return 0;
+    cpu_policy_ops.ctx=ops->ctx;cpu_policy_ops.save=ops->save;cpu_policy_ops.restore=ops->restore;return 1;
+}
+static int cpu_policy_begin(void){
+    if(cpu_policy_pending)return 0;
+    if(!cpu_policy_ops.save)return 1;
+    if(!cpu_policy_ops.save(cpu_policy_ops.ctx))return 0;
+    cpu_policy_pending=1;return 1;
+}
+int acpi_power_retry_cpu_policy(void){
+    if(!cpu_policy_pending)return 1;
+    if(!cpu_policy_ops.restore(cpu_policy_ops.ctx))return 0;
+    cpu_policy_pending=0;return 1;
+}
 static uint32_t le32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint64_t le64(const uint8_t *p){return le32(p)|(uint64_t)le32(p+4)<<32;}
 static uint16_t gas_io(const uint8_t *p,unsigned width){
@@ -85,18 +102,19 @@ static uint16_t pm_read(void *ctx,uint16_t p){(void)ctx;return in16(p);}
 static void pm_write(void *ctx,uint16_t p,uint16_t v){(void)ctx;out16(p,v);}
 static void pm_relax(void *ctx){(void)ctx;__asm__ volatile("pause");}
 int acpi_power_s1_enter(void){
-    if(!acpi_power_s1_available())return 0;
+    if(!acpi_power_s1_available()||!cpu_policy_begin())return 0;
     cpu_power_saved_policy saved;
     int have=cpu_power_policy_save(&saved);
     if(!aml_sleep_method("_PTS",1)){
         if(have)(void)cpu_power_policy_restore(&saved);
-        return 0;
+        (void)acpi_power_retry_cpu_policy();return 0;
     }
     const acpi_pm_io io={0,pm_read,pm_write,pm_relax};
     int ok=acpi_s1_cycle(&io,&s1_config,1000000u);
     if(ok)ok=aml_sleep_method("_WAK",1);
-    if(have&&!cpu_power_policy_restore(&saved))return 0;
-    return ok;
+    int local_ok=!have||cpu_power_policy_restore(&saved);
+    int platform_ok=acpi_power_retry_cpu_policy();
+    return ok&&local_ok&&platform_ok;
 }
 typedef struct {const acpi_sleep_ops *ops;unsigned prepare_attempted;} aml_sleep_context;
 static int aml_sleep_prepare(void *p,unsigned state){
@@ -117,14 +135,15 @@ static void aml_sleep_rollback(void *p,unsigned state){
 int acpi_power_sleep(unsigned state,const acpi_sleep_ops *ops){
     unsigned a,b;if(!acpi_power_sleep_type(state,&a,&b))return ACPI_SLEEP_UNSUPPORTED;
     if(!ops||!ops->prepare||!ops->enter||!ops->resume||!ops->rollback)return ACPI_SLEEP_UNSUPPORTED;
+    if(!cpu_policy_begin())return ACPI_SLEEP_FAILED;
     cpu_power_saved_policy saved;
     int have=cpu_power_policy_save(&saved);
     aml_sleep_context context={ops,0};
     const acpi_sleep_ops wrapped={&context,aml_sleep_prepare,aml_sleep_enter,aml_sleep_resume,aml_sleep_rollback};
     int result=acpi_sleep_transition(&wrapped,state,a,b);
-    if(result==ACPI_SLEEP_RESUMED&&have&&!cpu_power_policy_restore(&saved))
-        return ACPI_SLEEP_FAILED;
-    return result;
+    int local_ok=!have||cpu_power_policy_restore(&saved);
+    int platform_ok=acpi_power_retry_cpu_policy();
+    return local_ok&&platform_ok?result:ACPI_SLEEP_FAILED;
 }
 
 /* This narrow backend only accepts naturally aligned ACPI NVS registers.
