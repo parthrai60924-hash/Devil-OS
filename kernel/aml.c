@@ -83,7 +83,7 @@ static int field_access(const aml_namespace *ns,const aml_object *f,uint64_t *va
 static int expr(const aml_namespace *,cursor *,frame *,unsigned,aml_value *);
 static int call(const aml_namespace *,const aml_object *,const uint64_t *,unsigned,unsigned *,unsigned,aml_value *);
 static int scalar(const aml_namespace *ns,cursor *c,frame *f,unsigned d,uint64_t *x){
-    aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package)return 0;*x=v.item[0];return 1;
+    aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package||v.reg_mask)return 0;*x=v.item[0];return 1;
 }
 static int target(const aml_namespace *ns,cursor *c,frame *f,uint64_t v){
     uint8_t x;if(!byte(c,&x))return 0;
@@ -97,11 +97,30 @@ static int target(const aml_namespace *ns,cursor *c,frame *f,uint64_t v){
 }
 static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value *v){
     if(d>16||c->p==c->end)return 0;
-    uint8_t op=*c->p;v->count=1;v->is_package=0;
+    uint8_t op=*c->p;v->count=1;v->is_package=0;v->reg_mask=0;
     if(op==0||op==1||op==0xff||op==0x0a||op==0x0b||op==0x0c||op==0x0e)return integer(c,&v->item[0]);
+    if(op==0x11){
+        /* Only an exact Generic Register large descriptor + EndTag template.
+         * Other buffers remain unsupported; no hardware access here. */
+        cursor p;uint64_t len;uint8_t data[17];
+        if(!byte(c,&op)||!package(c,&p)||!scalar(ns,&p,f,d+1,&len)||len!=17||
+           (size_t)(p.end-p.p)!=17)return 0;
+        unsigned sum=0;
+        for(unsigned i=0;i<17;i++){if(!byte(&p,&data[i]))return 0;sum+=data[i];}
+        if(data[0]!=0x82||data[1]!=12||data[2]||data[15]!=0x79||(data[16]&&(sum&255)))return 0;
+        v->reg_mask=1;v->reg_meta[0]=(uint32_t)data[3]|(uint32_t)data[4]<<8|
+                                      (uint32_t)data[5]<<16|(uint32_t)data[6]<<24;
+        v->item[0]=0;for(unsigned i=0;i<8;i++)v->item[0]|=(uint64_t)data[7+i]<<(8*i);
+        return 1;
+    }
     if(op==0x12){
         cursor p;uint8_t n;if(!byte(c,&op)||!package(c,&p)||!byte(&p,&n)||n>AML_MAX_PACKAGE)return 0;
-        v->count=n;v->is_package=1;for(unsigned i=0;i<n;i++)if(!scalar(ns,&p,f,d+1,&v->item[i]))return 0;
+        v->count=n;v->is_package=1;
+        for(unsigned i=0;i<n;i++){
+            aml_value x;if(!expr(ns,&p,f,d+1,&x)||x.count!=1||x.is_package)return 0;
+            v->item[i]=x.item[0];
+            if(x.reg_mask){v->reg_mask|=1u<<i;v->reg_meta[i]=x.reg_meta[0];}
+        }
         return p.p==p.end;
     }
     if(op>=0x60&&op<=0x6e){
@@ -142,7 +161,8 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
     const aml_object *o=resolve(ns,&n,search);if(!o||o->method==2||o->method==3)return 0;
     if(o->method==4)return field_access(ns,o,&v->item[0],0);
     if(o->method==1){uint64_t args[7];for(unsigned i=0;i<o->argc;i++)if(!scalar(ns,c,f,d+1,&args[i]))return 0;return call(ns,o,args,o->argc,c->budget,d+1,v);}
-    v->count=o->value.count;v->is_package=o->value.is_package;for(unsigned i=0;i<v->count;i++)v->item[i]=o->value.item[i];return 1;
+    v->count=o->value.count;v->is_package=o->value.is_package;v->reg_mask=o->value.reg_mask;
+    for(unsigned i=0;i<v->count;i++){v->item[i]=o->value.item[i];if(v->reg_mask&(1u<<i))v->reg_meta[i]=o->value.reg_meta[i];}return 1;
 }
 static int field_bits(cursor *c,unsigned *v){
     uint8_t x,b;if(!byte(c,&x))return 0;
@@ -267,15 +287,15 @@ static int call(const aml_namespace *ns,const aml_object *o,const uint64_t *args
     if(result==2)return 1;
     /* AML methods need not contain ReturnOp. Their implicit result is
      * Uninitialized; expose that as integer zero to this bounded evaluator. */
-    if(result==1){out->count=1;out->is_package=0;out->item[0]=0;return 1;}
+    if(result==1){out->count=1;out->is_package=0;out->reg_mask=0;out->item[0]=0;return 1;}
     return 0;
 }
 int aml_eval_path(const aml_namespace *ns,const char *segments,unsigned count,const uint64_t *args,unsigned argc,aml_value *out){
     if(!ns||!segments||!count||count>AML_MAX_DEPTH||!out||argc>7||(argc&&!args))return 0;
     aml_path p;p.depth=count;for(unsigned i=0;i<count;i++)p.seg[i]=key(segments+4*i);
     const aml_object *o=find(ns,&p);if(!o||o->method==2||o->method==3||argc!=o->argc)return 0;
-    if(o->method==4){out->count=1;out->is_package=0;return field_access(ns,o,&out->item[0],0);}
-    if(!o->method){out->count=o->value.count;out->is_package=o->value.is_package;for(unsigned i=0;i<out->count;i++)out->item[i]=o->value.item[i];return 1;}
+    if(o->method==4){out->count=1;out->is_package=0;out->reg_mask=0;return field_access(ns,o,&out->item[0],0);}
+    if(!o->method){out->count=o->value.count;out->is_package=o->value.is_package;out->reg_mask=o->value.reg_mask;for(unsigned i=0;i<out->count;i++){out->item[i]=o->value.item[i];if(out->reg_mask&(1u<<i))out->reg_meta[i]=o->value.reg_meta[i];}return 1;}
     unsigned budget=4096;return call(ns,o,args,argc,&budget,0,out);
 }
 int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out){
@@ -284,6 +304,6 @@ int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsign
 int aml_sleep_types(const aml_namespace *ns,unsigned state,unsigned *a,unsigned *b){
     if(state>5||!a||!b)return 0;
     char n[]={'_','S',(char)('0'+state),'_'};aml_value v;
-    if(!aml_eval(ns,n,0,0,&v)||!v.is_package||v.count<2||v.item[0]>7||v.item[1]>7)return 0;
+    if(!aml_eval(ns,n,0,0,&v)||!v.is_package||v.count<2||(v.reg_mask&3)||v.item[0]>7||v.item[1]>7)return 0;
     *a=(unsigned)v.item[0];*b=(unsigned)v.item[1];return 1;
 }
