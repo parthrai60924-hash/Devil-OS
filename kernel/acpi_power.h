@@ -22,4 +22,9 @@ int acpi_power_s1_enter(void);
 int acpi_power_sleep(unsigned,const acpi_sleep_ops *);
 /* BSP-only opt-in path. Exact ACPI Processor ID, firmware-enabled direct NVS registers. */
 int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *);
+/* Optional BSP-serialized platform policy transaction. A failed prepare
+ * must leave the system usable. Restore failures retain state for retry. */
+typedef struct {void *ctx;int (*save)(void *);int (*restore)(void *);} acpi_cpu_policy_ops;
+int acpi_power_bind_cpu_policy(const acpi_cpu_policy_ops *);
+int acpi_power_retry_cpu_policy(void);
 #endif
