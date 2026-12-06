@@ -124,3 +124,42 @@ restore:
     if(ok)*offset=result;
     return ok;
 }
+
+/* Initial carrier-leakage/offset calibration. Register definitions verified
+ * against AR9002 PHY definitions. Preserve control state across both stages. */
+int ar9285_cl_calibrate(const ar9285_reset_io *io,unsigned rev,unsigned ht20){
+    enum { CL=0xa358, TURBO=0x9804, TP=0xa258 };
+    static const unsigned regs[]={CL,TURBO,TP,AGC,ADC};
+    uint32_t saved[5];
+    if(rev!=2||ht20>1||!cal_idle(io))return 0;
+    for(unsigned i=0;i<5;i++){
+        saved[i]=io->read(io->ctx,regs[i]);
+        if(saved[i]==UINT32_MAX)return 0;
+    }
+    if(saved[0]&3)return 0;
+    int ok=0;
+    io->write(io->ctx,CL,saved[0]|2u);
+    if(ht20){
+        io->write(io->ctx,CL,saved[0]|3u);
+        io->write(io->ctx,TURBO,saved[1]|4u);
+        io->write(io->ctx,TP,saved[2]&~0x00400000u);
+        io->write(io->ctx,AGC,(saved[3]&~FILTER)|CAL);
+        if(!poll_clear(io,AGC,CAL))goto restore;
+        io->write(io->ctx,TURBO,saved[1]);
+        io->write(io->ctx,CL,saved[0]);
+    }
+    io->write(io->ctx,ADC,saved[4]&~ADC_OFF);
+    io->write(io->ctx,TP,saved[2]|0x00400000u);
+    io->write(io->ctx,AGC,saved[3]|FILTER|CAL);
+    if(!poll_clear(io,AGC,CAL))goto restore;
+    ok=1;
+restore:
+    /* Restore AGC first, then the temporary analog/PHY mode controls. */
+    io->write(io->ctx,AGC,saved[3]);
+    io->write(io->ctx,ADC,saved[4]);
+    io->write(io->ctx,TP,saved[2]);
+    io->write(io->ctx,TURBO,saved[1]);
+    io->write(io->ctx,CL,saved[0]);
+    for(unsigned i=0;i<5;i++)if(io->read(io->ctx,regs[i])!=saved[i])ok=0;
+    return ok;
+}

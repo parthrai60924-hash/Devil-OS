@@ -192,3 +192,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-pacal-test.c kernel/ar9285_cal.c -o "$tmp/ar9285-pacal-test"
 "$tmp/ar9285-pacal-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-clcal-test.c kernel/ar9285_cal.c -o "$tmp/ar9285-clcal-test"
+"$tmp/ar9285-clcal-test"
