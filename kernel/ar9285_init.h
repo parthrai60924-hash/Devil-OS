@@ -1,0 +1,29 @@
+#ifndef DEVIL_AR9285_INIT_H
+#define DEVIL_AR9285_INIT_H
+#include "ar9285_tables.h"
+#include "ar9285_transport.h"
+/* Platform supplies authenticated policy, EEPROM reader, exclusive PCI
+ * ownership, full MMIO mapping, pinned buffers and board-specific setup.
+ * Board callback must configure analog PHY, channel and MAC queue, keeping
+ * DMA stopped. verify must establish RF calibration quality and descriptor
+ * power correctness independently before transport activation.
+ * This interface is not a replacement for the platform PHY initialization. */
+typedef struct {
+    ar9285_transport *transport;
+    ar9285_read_word eeprom;
+    void *eeprom_ctx;
+    const ar9285_power_policy *policy;
+    const ar9285_rate_power *legacy;
+    const ar9285_ht_power *ht;
+    int requested;
+    unsigned high_power;
+    int (*board_setup)(void *,const ar9285_info *,const ar9285_tables *,unsigned);
+    int (*verify)(void *,unsigned,int);
+    void *platform;
+} ar9285_init_config;
+enum { AR9285_INIT_OFF, AR9285_INIT_VALIDATED, AR9285_INIT_RESET,
+    AR9285_INIT_BOARD, AR9285_INIT_CALIBRATED, AR9285_INIT_POWER,
+    AR9285_INIT_READY, AR9285_INIT_ERROR };
+typedef struct {unsigned state,failed_stage;int noise_dbm;unsigned pa_offset;} ar9285_init_result;
+int ar9285_initialize(const ar9285_init_config *,ar9285_init_result *,wifi_transport *);
+#endif
