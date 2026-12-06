@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "acpi_sleep.h"
+#include "acpi_cppc.h"
 /* FADT and DSDT must already be mapped and checksum-validated. */
 void acpi_power_configure(const uint8_t *,size_t,const uint8_t *,size_t);
 int acpi_power_s5_available(void);
@@ -17,4 +18,6 @@ int acpi_power_s1_available(void);
 /* Requires platform-supplied quiescence, wake setup and restoration. */
 int acpi_power_s1_enter(void);
 int acpi_power_sleep(unsigned,const acpi_sleep_ops *);
+/* BSP-only opt-in path. Exact ACPI Processor ID, firmware-enabled direct NVS registers. */
+int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *);
 #endif
