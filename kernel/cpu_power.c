@@ -3,6 +3,7 @@
 #include "thermal_decode.h"
 extern int x86_read_msr_safe(uint32_t,uint64_t *);
 extern int x86_write_amd_cppc_request_safe(uint64_t);
+extern int x86_write_amd_pstate_safe(uint64_t);
 #ifdef CPU_POWER_TEST
 extern void cpu_power_test_cpuid(uint32_t,uint32_t *,uint32_t *,uint32_t *,uint32_t *);
 #define cpuid cpu_power_test_cpuid
@@ -142,14 +143,89 @@ void cpu_idle_once(void){
 /* Only select autonomous performance on an already-enabled HWP system.
  * Keep firmware min/max, energy preference and all other policy bits. */
 extern int x86_write_hwp_request_safe(uint64_t);
-int cpu_enable_hwp_auto(void){
+static int intel_hwp_set_desired(unsigned desired){
     uint64_t enabled,caps,request,readback;
     if(!interrupts_is_ready()||!cpu_power_capabilities().hwp)return 0;
     if(!x86_read_msr_safe(0x770,&enabled)||!(enabled&1)||
        !x86_read_msr_safe(0x771,&caps)||!x86_read_msr_safe(0x774,&request))return 0;
     unsigned low=(caps>>24)&255,high=caps&255,min=request&255,max=(request>>8)&255;
-    if(!low||low>high||min<low||max>high||min>max||(request&(UINT64_C(1)<<42)))return 0;
-    uint64_t updated=request&~(UINT64_C(255)<<16);
+    if(!low||low>high||min<low||max>high||min>max||(request&(UINT64_C(1)<<42))||
+       (desired&&(desired<min||desired>max)))return 0;
+    uint64_t updated=(request&~(UINT64_C(255)<<16))|((uint64_t)desired<<16);
     if(updated==request)return 1;
     return x86_write_hwp_request_safe(updated)&&x86_read_msr_safe(0x774,&readback)&&readback==updated;
 }
+
+int cpu_enable_hwp_auto(void){return intel_hwp_set_desired(0);}
+
+/* Limit legacy control to documented three-bit pre-Zen hardware P-state
+ * families, and do not compete with an advertised CPPC implementation. */
+int cpu_amd_legacy_bounds(unsigned *fastest,unsigned *slowest){
+    uint32_t a,b,c,d;uint64_t limit;
+    cpu_power_caps caps=cpu_power_capabilities();
+    if(!fastest||!slowest||!interrupts_is_ready()||!caps.amd||!caps.amd_pstate||caps.amd_cppc)return 0;
+    cpuid(1,&a,&b,&c,&d);
+    unsigned family=(a>>8)&15;
+    if(family==15)family+=(a>>20)&255;
+    if(family!=0x10&&family!=0x12&&family!=0x14&&family!=0x15&&family!=0x16)return 0;
+    if(!x86_read_msr_safe(0xc0010061u,&limit))return 0;
+    unsigned hi=(unsigned)(limit&7),lo=(unsigned)((limit>>4)&7);
+    if(hi>lo)return 0;
+    *fastest=hi;*slowest=lo;return 1;
+}
+int cpu_amd_legacy_switch(unsigned state,unsigned poll_limit){
+    unsigned hi,lo;uint64_t def,cmd,status;
+    if(!poll_limit||poll_limit>1000000u||!cpu_amd_legacy_bounds(&hi,&lo)||state<hi||state>lo||
+       !x86_read_msr_safe(0xc0010064u+state,&def)||!(def>>63)||
+       !x86_read_msr_safe(0xc0010062u,&cmd))return 0;
+    if((cmd&7)!=state&&!x86_write_amd_pstate_safe((cmd&~UINT64_C(7))|state))return 0;
+    for(unsigned i=0;i<poll_limit;i++){
+        if(!x86_read_msr_safe(AMD_PSTATE_STATUS,&status))return 0;
+        if((status&7)==state)return 1;
+        __asm__ volatile("pause");
+    }
+    return 0; /* request may be pending; never claim transition completed */
+}
+static int current_apic_id(unsigned *out){
+    uint32_t a,b,c,d;uint64_t apic,full;
+    if(!out)return 0;
+    if(x86_read_msr_safe(0x1b,&apic)&&(apic&0xc00)==0xc00){
+        if(!x86_read_msr_safe(0x802,&full)||full>UINT32_MAX)return 0;
+        *out=(unsigned)full;return 1;
+    }
+    cpuid(0,&a,&b,&c,&d);if(a<1)return 0;
+    cpuid(1,&a,&b,&c,&d);*out=b>>24;return 1;
+}
+int cpu_power_policy_save(cpu_power_saved_policy *out){
+    unsigned id;uint64_t enabled,req,cap;cpu_amd_cppc_info info;
+    if(!out||!interrupts_is_ready()||!current_apic_id(&id))return 0;
+    cpu_power_saved_policy saved={CPU_POLICY_NONE,id,0};
+    cpu_power_caps caps=cpu_power_capabilities();
+    if(caps.amd_cppc){
+        if(!cpu_amd_read_cppc(&info))return 0;
+        saved.kind=CPU_POLICY_AMD_CPPC;saved.desired=info.desired;
+    }else if(caps.hwp){
+        if(!x86_read_msr_safe(0x770,&enabled)||!(enabled&1)||
+           !x86_read_msr_safe(0x771,&cap)||!x86_read_msr_safe(0x774,&req)||(req&(UINT64_C(1)<<42)))return 0;
+        saved.kind=CPU_POLICY_INTEL_HWP;saved.desired=(req>>16)&255;
+    }else if(caps.amd_pstate){
+        unsigned hi,lo;
+        if(!cpu_amd_legacy_bounds(&hi,&lo)||!x86_read_msr_safe(0xc0010062u,&req))return 0;
+        saved.kind=CPU_POLICY_AMD_LEGACY;saved.desired=req&7;
+        if(saved.desired<hi||saved.desired>lo)return 0;
+    }
+    *out=saved;return 1;
+}
+int cpu_power_policy_restore(const cpu_power_saved_policy *saved){
+    unsigned id;
+    if(!saved||!interrupts_is_ready()||!current_apic_id(&id)||id!=saved->apic_id)return 0;
+    switch(saved->kind){
+        case CPU_POLICY_NONE:return 1;
+        case CPU_POLICY_AMD_CPPC:return cpu_amd_set_desired(saved->desired);
+        case CPU_POLICY_INTEL_HWP:return intel_hwp_set_desired(saved->desired);
+        case CPU_POLICY_AMD_LEGACY:return cpu_amd_legacy_switch(saved->desired,100000u);
+        default:return 0;
+    }
+}
+int cpu_power_policy_suspend(void *ctx){return cpu_power_policy_save(ctx);}
+int cpu_power_policy_resume(void *ctx){return cpu_power_policy_restore(ctx);}
