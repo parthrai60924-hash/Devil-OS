@@ -19,6 +19,7 @@ LDFLAGS = -m elf_x86_64 -nostdlib -static \
           -z max-page-size=0x1000 -T linker.ld
 
 OBJECTS = build/kernel/main.o \
+          build/kernel/freestanding_memory.o \
           build/kernel/serial.o \
           build/kernel/cpu.o \
           build/kernel/cpu_power.o \
