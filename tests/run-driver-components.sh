@@ -123,7 +123,7 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DCPU_POWE
 "$tmp/cpu-power-test"
 echo "AMD/Intel CPU feature detection, guarded counter and CPPC policy fixtures passed (not hardware tests)."
 
-clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-s3-transaction-test.c kernel/acpi_s3_transaction.c kernel/acpi_s3.c kernel/acpi_s3_wake.S kernel/acpi_resume.c -o "$tmp/acpi-s3-transaction-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-s3-transaction-test.c kernel/acpi_s3_transaction.c kernel/acpi_ap_restart.c kernel/acpi_s3.c kernel/acpi_s3_wake.S kernel/acpi_resume.c -o "$tmp/acpi-s3-transaction-test"
 "$tmp/acpi-s3-transaction-test"
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/usb-block-test.c kernel/block_device.c -o "$tmp/usb-block-test"
