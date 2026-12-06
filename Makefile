@@ -51,6 +51,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/ar9285_cal.o \
           build/kernel/ar9285_regulatory.o \
           build/kernel/ar9285_power.o \
+          build/kernel/ar9285_tables.o \
           build/kernel/ar9285_eeprom.o \
           build/kernel/ar9285_dma.o \
           build/kernel/wifi_crypto.o \

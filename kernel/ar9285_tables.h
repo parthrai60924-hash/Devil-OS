@@ -1,0 +1,18 @@
+#ifndef DEVIL_AR9285_TABLES_H
+#define DEVIL_AR9285_TABLES_H
+#include "ar9285_power.h"
+typedef struct {
+    uint8_t channel_bin[3],power[3][2][5],vpd[3][2][5];
+    uint8_t cck[3][5],ofdm[3][5],ht20[3][9],ht40[3][9];
+    uint8_t ctl_index[12],ctl_edges[12][8],gain_mask,overlap,ht40_delta;
+} ar9285_tables;
+int ar9285_read_tables(ar9285_read_word,void *,ar9285_tables *);
+typedef struct {uint8_t gains[2],count,overlap,boundary[4],pdadc[128];} ar9285_pdadc;
+int ar9285_program_pdadc(const ar9285_reset_io *,const ar9285_pdadc *);
+/* Targets must already include EEPROM CTL restrictions. For HT40 the caller
+ * must separately establish width-specific regulatory permission and supply
+ * its conducted ceiling; both constituent channels are checked here. */
+typedef struct {unsigned primary,secondary;int16_t target[20];unsigned delta;} ar9285_ht_power;
+int ar9285_program_ht_power(const ar9285_reset_io *,const ar9285_info *,
+    const ar9285_power_policy *,const ar9285_ht_power *,int requested,int width_ceiling);
+#endif
