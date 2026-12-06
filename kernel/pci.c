@@ -17,15 +17,23 @@ static uint32_t pci_read(unsigned bus, unsigned slot, unsigned function, unsigne
     return value;
 }
 
-uint16_t pci_io_bar0(const pci_device_t *device)
+uint32_t pci_config_read32(const pci_device_t *device,unsigned offset)
 {
-    if (device->header_type != 0)
+    if (!device || offset > 252 || (offset & 3)) return UINT32_MAX;
+    return pci_read(device->bus,device->slot,device->function,offset);
+}
+
+uint16_t pci_io_bar(const pci_device_t *device,unsigned index)
+{
+    if (!device || index > 5 || device->header_type != 0)
         return 0;
-    uint32_t raw = pci_read(device->bus, device->slot, device->function, 0x10);
+    uint32_t raw = pci_read(device->bus, device->slot, device->function, 0x10 + 4 * index);
     if (!(raw & 1) || (raw & 0xffff0000u))
         return 0;
     return (uint16_t)(raw & ~3u);
 }
+
+uint16_t pci_io_bar0(const pci_device_t *device) { return pci_io_bar(device,0); }
 
 uint64_t pci_mmio_bar(const pci_device_t *device, unsigned index)
 {

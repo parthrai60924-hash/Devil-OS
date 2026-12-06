@@ -47,6 +47,9 @@ OBJECTS = build/kernel/main.o \
           build/kernel/rtl8139.o \
           build/kernel/virtio_net.o \
           build/kernel/usb_boot_input.o \
+          build/kernel/usb_hid_boot.o \
+          build/kernel/usb_desktop_input.o \
+          build/kernel/smbus.o \
           build/kernel/thermal_decode.o \
           build/kernel/dhcp.o \
           build/kernel/network.o \

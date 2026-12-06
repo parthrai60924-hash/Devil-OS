@@ -1,7 +1,9 @@
 # Driver upgrade status
-RTL8139 legacy PCI: polling TX/RX and DHCP backend implemented. Previous CI kernel compiled and linked, not hardware tested.
-VirtIO net transitional PCI 1af4:1000: legacy split queues, MAC, polling TX/RX, DHCP backend added. Modern-only devices, offloads, MSI-X and multiqueue not supported.
-AHCI and NVMe: parameterized read-only 512-byte sector APIs based on existing diagnostics. No filesystem selection or writes; no use on physical disks. NVMe diagnostic now requires 512-byte namespace blocks.
-USB boot keyboard/mouse and Intel thermal conversion linked but no controller transport or safe MSR reads.
-EHCI, full HID, ACPI sleep/shutdown, HDA input verification, Wi-Fi, GPU, SMBus, CPU power management, battery, touchpad remain incomplete.
-ISO packaging uses an appended GPT EFI partition; updated CI not verified.
+RTL8139: polling TX/RX and DHCP integration; prior CI compiled/linked. Functional test outstanding.
+VirtIO net: transitional legacy split queues, polling TX/RX and DHCP integration. Modern PCI transport not supported.
+AHCI and NVMe: parameterized read-only 512-byte sector APIs, not VFS integration; no write path.
+USB HID boot: configuration endpoint parser, keyboard translation and mouse event bridge connected to existing polling desktop. xHCI/EHCI enumeration and transfer delivery remain missing. Only one boot keyboard and mouse supported; no arbitrary HID or multitouch.
+SMBus: explicit read-byte API on Intel ICH9/10 when BIOS already enabled host access. Not automatically probed or exercised; no broad device protocol support.
+Thermal: Intel conversion helper, not safe MSR acquisition.
+EHCI, full xHCI transfers, HDA capture verification, ACPI sleep/shutdown, Wi-Fi, GPU acceleration, CPU power management, native battery and touchpad remain incomplete.
+All new hardware code requires isolated VM testing. Do not use experimental storage drivers on host disks.

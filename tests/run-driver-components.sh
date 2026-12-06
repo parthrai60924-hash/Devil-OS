@@ -6,3 +6,6 @@ trap 'rm -rf "$tmp"' EXIT
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/driver-components-test.c kernel/usb_boot_input.c kernel/thermal_decode.c -o "$tmp/test"
 "$tmp/test"
 echo "Driver component tests passed (not hardware tests)."
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/usb-desktop-test.c kernel/usb_hid_boot.c kernel/usb_desktop_input.c kernel/usb_boot_input.c -o "$tmp/usb-test"
+"$tmp/usb-test"
+echo "USB boot endpoint and desktop report tests passed."

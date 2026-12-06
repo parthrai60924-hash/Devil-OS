@@ -19,6 +19,8 @@ typedef struct {
 enum { PCI_DESCRIPTION_SIZE = 80 };
 
 void pci_probe(void);
+uint32_t pci_config_read32(const pci_device_t *, unsigned);
+uint16_t pci_io_bar(const pci_device_t *, unsigned);
 uint16_t pci_io_bar0(const pci_device_t *device);
 uint64_t pci_mmio_bar(const pci_device_t *device, unsigned index);
 uint64_t pci_mmio_bar0(const pci_device_t *device);

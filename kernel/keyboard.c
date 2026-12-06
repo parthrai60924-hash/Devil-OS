@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "keyboard.h"
+#include "usb_desktop_input.h"
 
 static inline uint8_t inb(uint16_t port)
 {
@@ -34,6 +35,8 @@ void keyboard_init(void)
 
 char keyboard_poll(void)
 {
+    char usb = usb_desktop_poll_key();
+    if (usb) return usb;
     uint8_t status = inb(0x64);
 
     if (!(status & 1) || (status & 0x20))

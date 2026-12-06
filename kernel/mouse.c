@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "mouse.h"
+#include "usb_desktop_input.h"
 
 static int mouse_x = 400;
 static int mouse_y = 300;
@@ -166,6 +167,13 @@ int mouse_init(int width, int height)
 
 int mouse_poll(void)
 {
+    int ux,uy; uint8_t ub;
+    if (usb_desktop_poll_mouse(&ux,&uy,&ub)) {
+        int64_t x=(int64_t)mouse_x+ux,y=(int64_t)mouse_y+uy;
+        mouse_x=x<0?0:x>=screen_w?screen_w-1:(int)x;
+        mouse_y=y<0?0:y>=screen_h?screen_h-1:(int)y;
+        buttons=ub; return 1;
+    }
     uint8_t status = inb(0x64);
 
     /* Only read data belonging to the auxiliary PS/2 port. */
