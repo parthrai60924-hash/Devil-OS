@@ -499,6 +499,8 @@ const char *platform_acpi_line(unsigned index)
                        acpi_flags & ACPI_HPET ? "HPET COUNTER NOT ACTIVE" : "HPET UNAVAILABLE";
         case 4: return acpi_power_s5_available()?"ACPI STATIC S5 AVAILABLE":"ACPI S5 UNAVAILABLE";
         case 5: return acpi_power_reset_available()?"ACPI RESET REGISTER AVAILABLE":"ACPI RESET UNAVAILABLE";
+        case 6: return acpi_power_aml_available()?"ACPI AML ROOT SUBSET LOADED":"ACPI AML UNSUPPORTED TABLE";
+        case 7: return acpi_power_s1_available()?"ACPI S1 CONFIGURED - UNVERIFIED":"ACPI S1 UNAVAILABLE";
         default: return 0;
     }
 }

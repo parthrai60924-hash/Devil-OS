@@ -1,0 +1,107 @@
+#include "aml.h"
+typedef struct {const uint8_t *p,*end; unsigned *budget;} cursor;
+typedef struct {uint64_t arg[7],local[8];unsigned argc;} frame;
+static int byte(cursor *c,uint8_t *v){if(c->p==c->end||!(*c->budget))return 0;--*c->budget;*v=*c->p++;return 1;}
+static int seg(cursor *c,uint32_t *n){
+    uint8_t x;*n=0;
+    for(unsigned i=0;i<4;i++){if(!byte(c,&x)||!((x>='A'&&x<='Z')||x=='_'||(i&&x>='0'&&x<='9')))return 0;*n|=(uint32_t)x<<(8*i);}
+    return 1;
+}
+static int name(cursor *c,uint32_t *n){if(c->p!=c->end&&*c->p==0x5c){uint8_t x;if(!byte(c,&x))return 0;}return seg(c,n);}
+static uint32_t key(const char n[4]){return (uint8_t)n[0]|(uint32_t)(uint8_t)n[1]<<8|(uint32_t)(uint8_t)n[2]<<16|(uint32_t)(uint8_t)n[3]<<24;}
+static const aml_object *find(const aml_namespace *ns,uint32_t n){for(unsigned i=0;i<ns->count;i++)if(ns->objects[i].name==n)return &ns->objects[i];return 0;}
+static int package(cursor *c,cursor *body){
+    const uint8_t *start=c->p;uint8_t x,b;if(!byte(c,&x))return 0;
+    unsigned extra=x>>6;size_t len=extra?x&15:x&63;
+    if(extra&&(x&0x30))return 0;
+    for(unsigned i=0;i<extra;i++){if(!byte(c,&b))return 0;len|=(size_t)b<<(4+8*i);}
+    if(len<(size_t)(c->p-start)||len>(size_t)(c->end-start))return 0;
+    *body=(cursor){c->p,start+len,c->budget};c->p=start+len;return 1;
+}
+static int integer(cursor *c,uint64_t *v){
+    uint8_t op,b;if(!byte(c,&op))return 0;
+    if(op==0||op==1||op==0xff){*v=op==0xff?UINT64_MAX:op;return 1;}
+    unsigned n=op==0x0a?1:op==0x0b?2:op==0x0c?4:op==0x0e?8:0;
+    if(!n)return 0;
+    *v=0;for(unsigned i=0;i<n;i++){if(!byte(c,&b))return 0;*v|=(uint64_t)b<<(8*i);}return 1;
+}
+static int expr(const aml_namespace *,cursor *,frame *,unsigned,aml_value *);
+static int scalar(const aml_namespace *ns,cursor *c,frame *f,unsigned d,uint64_t *x){
+    aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package)return 0;*x=v.item[0];return 1;
+}
+static int target(cursor *c,frame *f,uint64_t v){
+    uint8_t x;if(!byte(c,&x))return 0;
+    if(x==0)return 1;
+    if(!f)return 0;
+    if(x>=0x60&&x<=0x67){f->local[x-0x60]=v;return 1;}
+    if(x>=0x68&&x<0x68+f->argc){f->arg[x-0x68]=v;return 1;}
+    return 0;
+}
+static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value *v){
+    if(d>16||c->p==c->end)return 0;
+    uint8_t op=*c->p;v->count=1;v->is_package=0;
+    if(op==0||op==1||op==0xff||op==0x0a||op==0x0b||op==0x0c||op==0x0e)return integer(c,&v->item[0]);
+    if(op==0x12){
+        cursor p;uint8_t n;if(!byte(c,&op)||!package(c,&p)||!byte(&p,&n)||n>AML_MAX_PACKAGE)return 0;
+        v->count=n;v->is_package=1;for(unsigned i=0;i<n;i++)if(!scalar(ns,&p,f,d+1,&v->item[i]))return 0;
+        return p.p==p.end;
+    }
+    if(op>=0x60&&op<=0x6e){
+        if(!f||!byte(c,&op))return 0;
+        if(op<=0x67)v->item[0]=f->local[op-0x60];
+        else if(op-0x68u<f->argc)v->item[0]=f->arg[op-0x68];else return 0;
+        return 1;
+    }
+    if(op==0x72||op==0x74||op==0x77||op==0x79||op==0x7a||op==0x7b||op==0x7d||op==0x7f||op==0x93||op==0x94||op==0x95){
+        uint64_t a,b,r;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
+        switch(op){case 0x72:r=a+b;break;case 0x74:r=a-b;break;case 0x77:r=a*b;break;case 0x79:r=b<64?a<<b:0;break;case 0x7a:r=b<64?a>>b:0;break;case 0x7b:r=a&b;break;case 0x7d:r=a|b;break;case 0x7f:r=a^b;break;case 0x93:r=a==b?UINT64_MAX:0;break;case 0x94:r=a>b?UINT64_MAX:0;break;default:r=a<b?UINT64_MAX:0;break;}
+        if(op<0x90&&!target(c,f,r))return 0;
+        v->item[0]=r;return 1;
+    }
+    uint32_t n;if(!name(c,&n))return 0;
+    const aml_object *o=find(ns,n);if(!o||o->method)return 0;
+    v->count=o->value.count;v->is_package=o->value.is_package;for(unsigned i=0;i<v->count;i++)v->item[i]=o->value.item[i];return 1;
+}
+int aml_load(aml_namespace *ns,const uint8_t *data,size_t len){
+    if(!ns)return 0;
+    ns->count=0;
+    if(!data||len>65536)return 0;
+    unsigned budget=65536;cursor c={data,data+len,&budget};
+    while(c.p!=c.end){
+        uint8_t op;uint32_t n;cursor p;
+        if(!byte(&c,&op))goto bad;
+        if(op==0xa3)continue; /* Noop */
+        if(ns->count>=AML_MAX_OBJECTS)goto bad;
+        aml_object *o=&ns->objects[ns->count];
+        o->method=0;o->argc=0;o->length=0;o->body=0;
+        if(op==0x08){
+            if(!name(&c,&n)||find(ns,n)||!expr(ns,&c,0,0,&o->value))goto bad;
+        }else if(op==0x14){
+            uint8_t flags;if(!package(&c,&p)||!name(&p,&n)||find(ns,n)||!byte(&p,&flags))goto bad;
+            o->method=1;o->argc=flags&7;o->body=p.p;o->length=(size_t)(p.end-p.p);
+        }else goto bad; /* unsupported syntax cannot be safely skipped */
+        o->name=n;ns->count++;
+    }
+    return 1;
+bad:ns->count=0;return 0;
+}
+int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out){
+    if(!ns||!n||!out||argc>7||(argc&&!args))return 0;
+    const aml_object *o=find(ns,key(n));if(!o||argc!=o->argc)return 0;
+    if(!o->method){out->count=o->value.count;out->is_package=o->value.is_package;for(unsigned i=0;i<out->count;i++)out->item[i]=o->value.item[i];return 1;}
+    unsigned budget=4096;cursor c={o->body,o->body+o->length,&budget};frame f;
+    f.argc=argc;for(unsigned i=0;i<7;i++)f.arg[i]=i<argc?args[i]:0;for(unsigned i=0;i<8;i++)f.local[i]=0;
+    while(c.p!=c.end){
+        uint8_t op;if(!byte(&c,&op))return 0;
+        if(op==0xa4)return expr(ns,&c,&f,0,out)&&c.p==c.end; /* Return */
+        if(op==0x70){uint64_t v;if(!scalar(ns,&c,&f,0,&v)||!target(&c,&f,v))return 0;}
+        else if(op!=0xa3)return 0;
+    }
+    return 0;
+}
+int aml_sleep_types(const aml_namespace *ns,unsigned state,unsigned *a,unsigned *b){
+    if(state>5||!a||!b)return 0;
+    char n[]={'_','S',(char)('0'+state),'_'};aml_value v;
+    if(!aml_eval(ns,n,0,0,&v)||!v.is_package||v.count<2||v.item[0]>7||v.item[1]>7)return 0;
+    *a=(unsigned)v.item[0];*b=(unsigned)v.item[1];return 1;
+}
