@@ -251,6 +251,22 @@ uint64_t pmm_alloc_contiguous(unsigned count)
     return 0;
 }
 
+/* Serialized PMM access, as with the existing allocator. */
+uint64_t pmm_alloc_dma32_page(void)
+{
+    if (allocated_pages >= total_allocatable_pages)
+        return 0;
+    const uint64_t end = 0x100000000ULL / PAGE_SIZE;
+    for (uint64_t page = PMM_RESERVED_START / PAGE_SIZE; page < end; page++) {
+        if (bitmap_test(page))
+            continue;
+        bitmap_set(page);
+        allocated_pages++;
+        return page * PAGE_SIZE;
+    }
+    return 0;
+}
+
 uint64_t pmm_alloc_page(void)
 {
     return pmm_alloc_contiguous(1);

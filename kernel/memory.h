@@ -13,6 +13,7 @@ uint64_t memory_get_hhdm_offset(void);
 
 /* Returns a physical address. Zero means allocation failed. */
 uint64_t pmm_alloc_page(void);
+uint64_t pmm_alloc_dma32_page(void);
 uint64_t pmm_alloc_contiguous(unsigned count);
 
 /* Frees a previously allocated physical page. */

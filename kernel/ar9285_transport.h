@@ -16,6 +16,15 @@ typedef struct {
     ar9285_periodic_cal periodic;
     unsigned periodic_started;
 } ar9285_transport;
+/* Kernel-owned DMA memory; zero-initialize owner before first use.
+ * Requires serialized PMM access and coherent identity DMA (no translation).
+ * Release only after manager detach; failed stop retains every page. */
+typedef struct {
+    ar9285_transport *transport;
+    uint64_t pages[4];
+} ar9285_dma_memory;
+int ar9285_dma_memory_allocate(ar9285_dma_memory *,ar9285_transport *,unsigned);
+int ar9285_dma_memory_release(ar9285_dma_memory *);
 int ar9285_transport_start(ar9285_transport *,wifi_transport *);
 int ar9285_transport_stop(ar9285_transport *);
 #endif
