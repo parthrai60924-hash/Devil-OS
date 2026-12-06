@@ -146,7 +146,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-system-gui xvfb xauth libgl1-mesa-dri mesa-utils clang lld llvm make gcc curl git xorriso mtools binutils
+      - name: Native software rendering boot test
+        run: |
+          cd DEVIL-OS
+          rm -rf vendor/limine-protocol
+          printf 'timeout: 0\ndefault_entry: 1\n/DEVIL OS software 3D\n    protocol: limine\n    resolution: 1280x720x32\n    path: boot():/boot/DEVIL.ELF\n    cmdline: soft3d-test\n' > build/soft3d-test.conf
+          DEVIL_BOOT_CONFIG=build/soft3d-test.conf DEVIL_ISO_OUTPUT=build/soft3d-test.iso bash scripts/build-iso.sh
+          python3 tests/qemu-smoke.py build/soft3d-test.iso --soft3d
       - name: VirGL offscreen pixel readback
+        if: always()
         run: |
           cd DEVIL-OS
           rm -rf vendor/limine-protocol

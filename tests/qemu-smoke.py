@@ -24,6 +24,7 @@ p.add_argument("--dvfs", action="store_true")
 p.add_argument("--audio", action="store_true")
 p.add_argument("--gpu", action="store_true")
 p.add_argument("--gpu3d", action="store_true")
+p.add_argument("--soft3d", action="store_true")
 p.add_argument("--net", choices=["rtl8139", "virtio"])
 a = p.parse_args()
 iso = str(pathlib.Path(a.iso).resolve())
@@ -83,6 +84,9 @@ with tempfile.TemporaryDirectory() as td:
         raise RuntimeError("Missing guest marker: " + marker)
     try:
         wait_for("Desktop displayed.", 65)
+        if a.soft3d:
+            wait_for("GPU3D: native CPU triangle and depth demo verified.", 5)
+            print("QEMU native software 3D demo passed")
         if a.gpu3d:
             wait_for("GPU3D: VirGL render-target clear and pixel readback verified.", 10)
             print("QEMU VirGL rendered pixel readback passed (host may use software GL)")

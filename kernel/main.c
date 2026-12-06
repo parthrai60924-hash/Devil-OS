@@ -193,9 +193,11 @@ void kernel_main(void)
     }
     if(boot_option("gpu-inventory"))gpu_inventory_report();
     vga_init();
-    if((boot_option("gpu-test")||boot_option("gpu3d-test"))&&virtio_gpu_init()) {
+    if(boot_option("gpu-test")&&virtio_gpu_init())
         mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
-        if(boot_option("gpu3d-test")) {gpu3d_init();serial_print("GPU3D: ");serial_print(gpu3d_status());serial_print("\r\n");}
+    if(boot_option("gpu3d-test")){
+        serial_print("GPU3D: offscreen test selected.\r\n");
+        gpu3d_init();serial_print("GPU3D: ");serial_print(gpu3d_status());serial_print("\r\n");
     }
     if(boot_option("soft3d-test")){
         static uint32_t rgb[4096],depth[4096];

@@ -20,7 +20,7 @@ static uint64_t dma,pixels_phys;
 static unsigned width,height;
 static unsigned short last;
 static uint32_t fence_id;
-static int live,failed,shown,virgl,virgl_ready,virgl_pixels;
+static int transport_ready,live,failed,shown,virgl,virgl_ready,virgl_pixels;
 static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes);
 static const pci_device_t *dev;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
@@ -70,10 +70,17 @@ static int discover(void){
     return 1;
 }
 static void fail(void){
-    failed=1;live=0;virgl_ready=0;virgl_pixels=0;gpu3d_protocol_bind(0);
+    failed=1;transport_ready=0;live=0;virgl_ready=0;virgl_pixels=0;gpu3d_protocol_bind(0);
     if(common)common[20]|=128;
     if(dev)pci_write_command(dev,pci_read_command(dev)&~4u);
     /* Retain all DMA pages: controller may still own them. */
+}
+static void gpu_hex(uint32_t x){
+    static const char h[]="0123456789ABCDEF";
+    for(unsigned i=0;i<8;i++)serial_write_char(h[(x>>(28-i*4))&15]);
+}
+static void gpu_error(const char *stage){
+    serial_print("GPU3D: ");serial_print(stage);serial_print("\r\n");
 }
 static void prepare(unsigned type){
     for(unsigned i=0;i<1024;i++){req[i]=0;rsp[i]=0;}
@@ -92,14 +99,17 @@ static int send(unsigned bytes,unsigned response){
             if(id==0&&len>=24&&len<=4096&&(rsp[1]&1)&&rsp[2]==req[2]&&rsp[3]==req[3]){
                 if(rsp[0]==response)return 1;
                 /* A valid fenced protocol error is not a transport failure. */
-                if(rsp[0]>=0x1200&&rsp[0]<=0x1205)return 0;
+                if(rsp[0]>=0x1200&&rsp[0]<=0x1205){
+                    serial_print("GPU: fenced protocol error command=");gpu_hex(req[0]);
+                    serial_print(" response=");gpu_hex(rsp[0]);serial_print("\r\n");return 0;
+                }
             }
-            fail();return 0;
+            gpu_error("invalid queue completion");fail();return 0;
         }
         if(timer_get_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
-    fail();return 0;
+    gpu_error("control queue timed out");fail();return 0;
 }
 int virtio_gpu_active(void){return live;}
 int virtio_gpu_present(void){
@@ -111,13 +121,13 @@ int virtio_gpu_present(void){
     if(!shown){shown=1;serial_print("VIDEO: VirtIO GPU resource transfer and flush completed.\r\n");}
     return 1;
 }
-int virtio_gpu_init(void){
-    if(live||failed)return live;
+static int init_transport(void){
+    if(transport_ready||failed)return transport_ready;
     for(unsigned i=0;i<pci_device_count();i++){const pci_device_t *d=pci_device_get(i);if(d->vendor_id==0x1af4&&d->device_id==0x1050){dev=d;break;}}
-    if(!dev||!memory_get_hhdm_offset())return 0;
+    if(!dev||!memory_get_hhdm_offset()){gpu_error("PCI device or direct map unavailable");return 0;}
     pci_write_command(dev,(pci_read_command(dev)|2u|0x400u)&~4u);
-    if(!discover()){fail();return 0;}
-    dma=pmm_alloc_contiguous(3);if(!dma){fail();return 0;}
+    if(!discover()){gpu_error("PCI capability or feature negotiation failed");fail();return 0;}
+    dma=pmm_alloc_contiguous(3);if(!dma){gpu_error("control queue allocation failed");fail();return 0;}
     uint64_t h=memory_get_hhdm_offset();
     volatile uint8_t *page=(volatile uint8_t *)(h+dma);
     for(unsigned i=0;i<12288;i++)page[i]=0;
@@ -127,6 +137,14 @@ int virtio_gpu_init(void){
     avail[0]=1;last=0;
     w64(32,dma);w64(40,dma+128);w64(48,dma+256);w16(28,1);
     pci_write_command(dev,pci_read_command(dev)|4u);common[20]=15;
+    transport_ready=1;
+    gpu_error(virgl?"control queue ready, VirGL offered":"control queue ready, VirGL unavailable");
+    return 1;
+}
+int virtio_gpu_init(void){
+    if(live||failed)return live;
+    if(!init_transport())return 0;
+    uint64_t h=memory_get_hhdm_offset();
     prepare(0x100);if(!send(24,0x1101))return 0;
     /* First scanout, fixed supported desktop size. */
     if(!rsp[10]){fail();return 0;}
@@ -150,7 +168,7 @@ int virtio_gpu_init(void){
 /* The 2D and 3D protocols share one device and queue; no second PCI reset.
  * Boot/main-loop callers must serialize submissions. */
 static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes){
-    if(!live||!virgl||failed||!request||bytes<24||bytes>4096||(bytes&3))return 0;
+    if(!transport_ready||!virgl||failed||!request||bytes<24||bytes>4096||(bytes&3))return 0;
     for(unsigned i=0;i<bytes/4;i++)req[i]=request[i];
     for(unsigned i=0;i<1024;i++)rsp[i]=0;
     /* Use the transport's unique fence sequence for both 2D and 3D. */
@@ -164,18 +182,22 @@ static int gpu3d_pixel_test(void){
     uint64_t phys=pmm_alloc_page();if(!phys)return 0;
     volatile uint32_t *data=(volatile uint32_t *)(memory_get_hhdm_offset()+phys);
     int context=0,resource=0,backing=0,attached=0,ok=0,clean=1;
-    if(!(context=gpu3d_context_create(ctx)))goto end;
-    if(!(resource=gpu3d_resource_create(id,2,1,2,w,h,1,1)))goto end;
-    if(!(backing=gpu3d_backing_attach(id,phys,bytes)))goto end;
-    if(!(attached=gpu3d_resource_attach(ctx,id)))goto end;
+    if(!(context=gpu3d_context_create(ctx))){gpu_error("context create failed");goto end;}
+    if(!(resource=gpu3d_resource_create(id,2,1,2,w,h,1,1))){gpu_error("render resource create failed");goto end;}
+    if(!(backing=gpu3d_backing_attach(id,phys,bytes))){gpu_error("backing attach failed");goto end;}
+    if(!(attached=gpu3d_resource_attach(ctx,id))){gpu_error("context resource attach failed");goto end;}
     for(unsigned pass=0;pass<2;pass++){
         for(unsigned i=0;i<w*h;i++)data[i]=0x12345678;
         fence();
         /* A fresh surface for the second command avoids object replacement. */
-        if(!gpu3d_clear_rgba8(ctx,id,10+pass,pass?10:9)||!gpu3d_readback(ctx,id,w,h))goto end;
+        if(!gpu3d_clear_rgba8(ctx,id,10+pass,pass?10:9)){gpu_error("clear submission failed");goto end;}
+        if(!gpu3d_readback(ctx,id,w,h)){gpu_error("pixel transfer failed");goto end;}
         fence();
         uint32_t expected=pass?0xff00ff00u:0xffff0000u;
-        for(unsigned i=0;i<w*h;i++)if(data[i]!=expected)goto end;
+        for(unsigned i=0;i<w*h;i++)if(data[i]!=expected){
+            serial_print("GPU3D: pixel mismatch expected=");gpu_hex(expected);
+            serial_print(" actual=");gpu_hex(data[i]);serial_print("\r\n");goto end;
+        }
     }
     ok=1;
 end:
@@ -188,7 +210,7 @@ end:
 }
 int gpu3d_init(void){
     if(virgl_ready)return 1;
-    if(!live||!virgl||failed)return 0;
+    if(!init_transport()||!virgl||failed)return 0;
     gpu3d_protocol_bind(gpu3d_exchange_shared);
     if(!gpu3d_pixel_test()){
         gpu3d_protocol_bind(0);return 0;
