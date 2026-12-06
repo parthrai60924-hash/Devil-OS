@@ -482,6 +482,8 @@ void platform_acpi_init(void)
             if(dsdt&&!acpi_signature(dsdt,"DSDT"))dsdt=0;
             acpi_power_configure(table,size,dsdt,dsdt?acpi_u32(dsdt+4):0);
         }
+        else if (acpi_signature(table, "PCCT") && size >= 48)
+            acpi_power_set_pcct(table,size);
         else if (!(acpi_flags & ACPI_MADT) && acpi_signature(table, "APIC") && size >= 44)
             acpi_scan_madt(table, size);
         else if (!(acpi_flags & ACPI_HPET) && acpi_signature(table, "HPET") && size >= 56)
