@@ -77,13 +77,15 @@ typedef struct { volatile uint32_t *p; uint64_t phys; unsigned next,cycle; } trb
 typedef struct { uint32_t a,b,c,d; } xevent;
 typedef struct {
     trb_ring ring;
-    unsigned packet, protocol, interface, report_size, live, first, kind, payload, stalled;
+    unsigned packet, protocol, interface, alternate, report_size, live, first, kind, payload, stalled, interval, burst;
     uint64_t phys,pending;
     volatile uint8_t *buf;
 } endpoint;
 typedef struct {
-    unsigned slot,root,speed,route,depth,parent,parent_port,hub,hub_ports,active,failed;
+    unsigned slot,root,speed,route,depth,parent,parent_port,hub,hub_ports,active,failed,configuration;
     uint16_t hub_seen;
+    uint8_t interface_seen[256],interface_alt[256];
+    uint64_t orphan_dma[64];unsigned orphan_count;
     unsigned bot_in,bot_out,bot_ready;
     uint32_t bot_last_lba,bot_tag;
     uint64_t bot_generation;
@@ -241,6 +243,7 @@ static void release_slot(unsigned slot){
     if(d->input_phys)pmm_free_page(d->input_phys);
     if(d->output_phys)pmm_free_page(d->output_phys);
     if(d->control_phys)pmm_free_page(d->control_phys);
+    for(unsigned i=0;i<d->orphan_count;i++)if(d->orphan_dma[i])pmm_free_page(d->orphan_dma[i]);
     /* Byte clear avoids compiler-generated freestanding memset. */
     volatile uint8_t *raw=(volatile uint8_t *)d;
     for(unsigned i=0;i<sizeof(*d);i++)raw[i]=0;
@@ -345,6 +348,7 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         if(type==4){
             if(len<9)goto fail;
             iface=cfg[i+2];alternate=cfg[i+3];protocol=0;
+            if(!alternate){if(d->interface_seen[iface])goto fail;d->interface_seen[iface]=1;}
             bot=!alternate&&cfg[i+5]==8&&cfg[i+6]==6&&cfg[i+7]==0x50;
             if(bot&&bot_iface==256)bot_iface=iface;
             if(cfg[i+3]==0&&cfg[i+5]==3&&cfg[i+6]==1&&(cfg[i+7]==1||cfg[i+7]==2))protocol=cfg[i+7];
@@ -370,7 +374,7 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
                 }
                 endpoint *p=&d->ep[id];
                 if(!new_ring(&p->ring)||!alloc_dma(&p->phys,&buf))goto fail;
-                p->buf=(volatile uint8_t *)buf;p->packet=mp;p->kind=kind;p->payload=payload;
+                p->buf=(volatile uint8_t *)buf;p->packet=mp;p->kind=kind;p->payload=payload;p->interface=iface;p->alternate=alternate;p->interval=interval;p->burst=burst;
                 if(kind==2&&bot&&iface==bot_iface){if(in)bot_in=addr;else bot_out=addr;}
                 if(kind==3&&in&&protocol){p->protocol=protocol;p->interface=iface;p->report_size=protocol==1?8:mp;}
                 make_ep(ictx(d,id+1),&p->ring,kind+(in?4:0),mp,interval,burst,payload);
@@ -380,6 +384,7 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         i+=len;
     }
     if(!configuration)goto fail;
+    d->configuration=configuration;
     if(add!=1){
         ictx(d,0)[1]=add;ictx(d,1)[0]=(ictx(d,1)[0]&~(31u<<27))|(highest<<27);
         if(!command(12,d->input_phys,slot,&e))goto fail;
@@ -440,6 +445,169 @@ int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,u
     if(!control(d,request_type,request,value,index,length,&n))return 0;
     if(request_type&128)for(unsigned i=0;i<n;i++)bytes[i]=d->buffer[i];
     if(actual)*actual=n;
+    return 1;
+}
+static int orphan_add(usb_slot *d,uint64_t phys){
+    if(!phys||d->orphan_count>=64)return 0;
+    d->orphan_dma[d->orphan_count++]=phys;return 1;
+}
+static void orphan_remove(usb_slot *d,uint64_t phys){
+    for(unsigned i=0;i<d->orphan_count;i++)if(d->orphan_dma[i]==phys){
+        d->orphan_dma[i]=d->orphan_dma[--d->orphan_count];d->orphan_dma[d->orphan_count]=0;return;
+    }
+}
+static void free_alt_candidate(usb_slot *d,endpoint *p){
+    if(p->ring.phys){pmm_free_page(p->ring.phys);orphan_remove(d,p->ring.phys);}
+    if(p->phys){pmm_free_page(p->phys);orphan_remove(d,p->phys);}
+    p->ring.phys=p->phys=0;
+}
+static void free_alt_candidates(usb_slot *d,endpoint *candidate){
+    for(unsigned id=2;id<=MAX_ENDPOINTS;id++)free_alt_candidate(d,&candidate[id]);
+}
+static int same_endpoint_settings(const endpoint *a,const endpoint *b){
+    return a->packet==b->packet&&a->kind==b->kind&&a->payload==b->payload&&
+        a->interval==b->interval&&a->burst==b->burst;
+}
+static int alt_candidate_alloc(usb_slot *d,endpoint *p){
+    volatile uint32_t *buf;
+    if(!new_ring(&p->ring))return 0;
+    if(!orphan_add(d,p->ring.phys)){pmm_free_page(p->ring.phys);p->ring.phys=0;return 0;}
+    if(!alloc_dma(&p->phys,&buf))return 0;
+    if(!orphan_add(d,p->phys)){pmm_free_page(p->phys);p->phys=0;return 0;}
+    p->buf=(volatile uint8_t *)buf;return 1;
+}
+static int read_configuration(usb_slot *d,volatile uint8_t **cfg,unsigned *total){
+    unsigned n;
+    if(!d->configuration||!control(d,0x80,6,0x200,0,9,&n)||n<9||d->buffer[1]!=2)return 0;
+    unsigned size=d->buffer[2]|(unsigned)d->buffer[3]<<8;
+    if(size<9||size>4096||!control(d,0x80,6,0x200,0,size,&n)||n!=size||d->buffer[5]!=d->configuration)return 0;
+    *cfg=d->buffer;*total=size;return 1;
+}
+/* Parse and allocate one alternate setting without changing the live slot. */
+static int build_alt_endpoints(usb_slot *d,unsigned wanted_iface,unsigned wanted_alt,
+                               endpoint *candidate,uint32_t *mask){
+    volatile uint8_t *cfg;unsigned total;
+    if(!read_configuration(d,&cfg,&total))return 0;
+    unsigned iface=256,alt=256,expected=0,found=0,count=0,bits=0;
+    for(unsigned i=0;i<total;){
+        unsigned len=cfg[i];if(total-i<2||len<2||len>total-i)return 0;
+        unsigned type=cfg[i+1],advance=len;
+        if(type==4){
+            if(len<9)return 0;
+            iface=cfg[i+2];alt=cfg[i+3];
+            if(iface==wanted_iface&&alt==wanted_alt){if(found)return 0;found=1;expected=cfg[i+4];}
+        }else if(type==5&&found&&iface==wanted_iface&&alt==wanted_alt){
+            if(len<7)return 0;
+            unsigned address=cfg[i+2],kind=cfg[i+3]&3,number=address&15,in=address>>7;
+            unsigned id=number*2+in,packet=cfg[i+4]|(unsigned)cfg[i+5]<<8;
+            unsigned interval=0,burst=0,payload=0;
+            if(!number||(address&0x70)||id<2||id>MAX_ENDPOINTS||kind==0||!packet||packet>1024||
+               (bits&(1u<<id))||
+               !((kind==2&&d->speed!=2&&packet<=(d->speed==4?1024u:d->speed==3?512u:64u))||
+                 (kind==3&&packet<=(d->speed==2?8u:d->speed==1?64u:1024u))||
+                 (kind==1&&d->speed!=2&&packet<=(d->speed==1?1023u:1024u))))return 0;
+            if(kind==3||kind==1){
+                if(!cfg[i+6])return 0;
+                if(d->speed>=3||kind==1){
+                    if(cfg[i+6]>16)return 0;
+                    interval=cfg[i+6]-1+(d->speed==1?3:0);
+                    if(interval>15)return 0;
+                }else{
+                    unsigned x=cfg[i+6];while(x>1){x>>=1;interval++;}interval+=3;
+                }
+                payload=packet;
+            }
+            if(d->speed==4){
+                unsigned j=i+len;
+                if(total-j<6||cfg[j]<6||cfg[j]>total-j||cfg[j+1]!=48)return 0;
+                advance+=cfg[j];burst=cfg[j+2];
+                if(burst>15)return 0;
+                if(kind==3||kind==1){payload=cfg[j+4]|(unsigned)cfg[j+5]<<8;
+                    if(!payload||payload>packet*(burst+1))return 0;}
+                if(kind==1&&(burst||(cfg[j+3]&3)||payload>packet))return 0;
+                if(kind==3&&cfg[j+3])return 0;
+                if(kind==2&&(cfg[j+3]||cfg[j+4]||cfg[j+5]))return 0;
+            }
+            endpoint *p=&candidate[id];
+            p->packet=packet;p->kind=kind;p->payload=payload;p->interface=wanted_iface;p->alternate=wanted_alt;
+            p->interval=interval;p->burst=burst;
+            if(!alt_candidate_alloc(d,p))return 0;
+            bits|=1u<<id;count++;
+        }
+        i+=advance;
+    }
+    if(!found||count!=expected)return 0;
+    *mask=bits;return 1;
+}
+int xhci_set_interface(unsigned slot,unsigned interface_number,unsigned alternate_setting){
+    if(!slot||slot>slot_limit||interface_number>255||alternate_setting>255||host_failed)return 0;
+    usb_slot *d=&devices[slot];
+    if(!d->active||d->failed||!d->interface_seen[interface_number])return 0;
+    if(d->interface_alt[interface_number]==alternate_setting)return 1;
+    endpoint candidate[MAX_ENDPOINTS+1];
+    for(unsigned i=0;i<=MAX_ENDPOINTS;i++){
+        volatile uint8_t *p=(volatile uint8_t *)&candidate[i];
+        for(unsigned j=0;j<sizeof(endpoint);j++)p[j]=0;
+    }
+    uint32_t new_mask=0;
+    if(!build_alt_endpoints(d,interface_number,alternate_setting,candidate,&new_mask)){
+        free_alt_candidates(d,candidate);return 0;
+    }
+    uint32_t drop_mask=0,preserve_mask=0;unsigned highest=1;
+    for(unsigned id=2;id<=MAX_ENDPOINTS;id++){
+        endpoint *old=&d->ep[id];
+        if((new_mask&(1u<<id))&&old->packet&&old->interface==interface_number&&same_endpoint_settings(old,&candidate[id])){
+            free_alt_candidate(d,&candidate[id]);new_mask&=~(1u<<id);preserve_mask|=1u<<id;
+        }
+        if(old->packet&&old->interface==interface_number){
+            if(old->live){free_alt_candidates(d,candidate);return 0;}
+            if(!(preserve_mask&(1u<<id)))drop_mask|=1u<<id;
+        }else if(old->packet&&id>highest)highest=id;
+        if((new_mask&(1u<<id))&&old->packet&&old->interface!=interface_number){
+            free_alt_candidates(d,candidate);return 0;
+        }
+        if((preserve_mask&(1u<<id))&&id>highest)highest=id;
+        if((new_mask&(1u<<id))&&id>highest)highest=id;
+    }
+    /* The xHC must accept the endpoint set before the USB SET_INTERFACE request. */
+    clear_words(d->input,1024);copy_slot(d);
+    ictx(d,0)[0]=drop_mask;
+    ictx(d,0)[1]=1u|new_mask; /* slot context plus replacement endpoints */
+    ictx(d,1)[0]=(ictx(d,1)[0]&~(31u<<27))|(highest<<27);
+    for(unsigned id=2;id<=MAX_ENDPOINTS;id++)if(new_mask&(1u<<id)){
+        endpoint *p=&candidate[id];
+        make_ep(ictx(d,id+1),&p->ring,p->kind+((id&1)?4:0),p->packet,p->interval,p->burst,p->payload);
+    }
+    xevent e;
+    if(!command(12,d->input_phys,slot,&e)){
+        d->failed=1;
+        if(!host_failed)free_alt_candidates(d,candidate); /* timeout DMA remains reserved */
+        return 0;
+    }
+    for(unsigned id=2;id<=MAX_ENDPOINTS;id++){
+        endpoint *old=&d->ep[id];
+        if(old->packet&&old->interface==interface_number){
+            if(preserve_mask&(1u<<id)){old->alternate=alternate_setting;continue;}
+            if(old->protocol)usb_desktop_disconnect_source(slot*32+id);
+            if(old->ring.phys)pmm_free_page(old->ring.phys);
+            if(old->phys)pmm_free_page(old->phys);
+            old->ring.phys=old->phys=0;
+            if(new_mask&(1u<<id)){
+                orphan_remove(d,candidate[id].ring.phys);orphan_remove(d,candidate[id].phys);
+                *old=candidate[id];candidate[id].ring.phys=candidate[id].phys=0;
+            }else{
+                volatile uint8_t *p=(volatile uint8_t *)old;
+                for(unsigned j=0;j<sizeof(*old);j++)p[j]=0;
+            }
+        }else if(new_mask&(1u<<id)){
+            orphan_remove(d,candidate[id].ring.phys);orphan_remove(d,candidate[id].phys);
+            *old=candidate[id];candidate[id].ring.phys=candidate[id].phys=0;
+        }
+    }
+    if(!control(d,0x01,11,alternate_setting,interface_number,0,0)){
+        d->failed=1;return 0;
+    }
+    d->interface_alt[interface_number]=(uint8_t)alternate_setting;
     return 1;
 }
 /* A stall is different from a timeout: controller has completed the TD
