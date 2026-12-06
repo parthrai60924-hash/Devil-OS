@@ -125,6 +125,30 @@ restore:
     return ok;
 }
 
+/* Read-only CLC quality gate: count distinct gain groups, then reject
+ * excessive zero I/Q corrections. No analog bias or power changes. */
+static int cl_table_valid(const ar9285_reset_io *io){
+    uint32_t v=io->read(io->ctx,0xa274);
+    if(v==UINT32_MAX)return 0;
+    unsigned last=(v&0x0007e000u)>>13;
+    unsigned groups=0,seen=0,zeros=0;
+    for(unsigned i=0;i<=last;i++){
+        v=io->read(io->ctx,0xa300u+4u*i);
+        if(v==UINT32_MAX)return 0;
+        unsigned bit=1u<<((v&0x1eu)>>1);
+        if(!(seen&bit)){seen|=bit;groups++;}
+    }
+    if(!groups||groups>16)return 0;
+    for(unsigned i=0;i<groups;i++){
+        v=io->read(io->ctx,0xa35cu+4u*i);
+        if(v==UINT32_MAX)return 0;
+        zeros+=(v&0x07ff0000u)==0;
+        zeros+=(v&0x0000ffd0u)==0;
+        if(zeros>1)return 0;
+    }
+    return 1;
+}
+
 /* Initial carrier-leakage/offset calibration. Register definitions verified
  * against AR9002 PHY definitions. Preserve control state across both stages. */
 int ar9285_cl_calibrate(const ar9285_reset_io *io,unsigned rev,unsigned ht20){
@@ -161,7 +185,7 @@ restore:
     io->write(io->ctx,TURBO,saved[1]);
     io->write(io->ctx,CL,saved[0]);
     for(unsigned i=0;i<5;i++)if(io->read(io->ctx,regs[i])!=saved[i])ok=0;
-    return ok;
+    return ok&&cl_table_valid(io);
 }
 
 /* Single-chain AR9002 baseband NF load: the low nine CCA bits contain
