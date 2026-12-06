@@ -13,3 +13,15 @@ Native CPU renderer: soft3d.c implements indexed triangle rasterization, affine 
 Build 47627832481 failed at freestanding link: compiler emitted memcpy from the automatic demo vertex array. Changed immutable demo fixtures to static storage; verification pending. Added custom native immediate and recorded command-list APIs sharing the software rasterizer. The APIs are NOT OpenGL or Vulkan entry points, ABI, driver, GLSL or SPIR-V implementations. Added read-only GPU inventory boot option reporting Intel/AMD/NVIDIA/VirtIO PCI vendor and device IDs. No vendor-specific initialization, MMIO, firmware, GPU memory manager or DMA. Actual physical testing requires the specific device and a spare test environment. No native GPU driver or conformance claim.
 
 Run 47628593109: kernel/ISO build and native CPU rasterizer, callback, texture, depth and custom graphics API tests passed. VirGL test failed without a scanout marker despite enumerating PCI 1af4:1050. Offscreen test now initializes the control queue independently from desktop scanout and logs stages, fenced errors and mismatched pixels; a strict CPU-rendering boot test was added. New verification pending. Separate USB regression remains. No OpenGL/Vulkan conformance or physical GPU driver claim.
+
+## Verified milestone — run 47628989317
+
+Build job 146016906156 passed native kernel and component tests. VirGL job 146017353724 passed both the software-renderer guest boot test and the offscreen two-color GPU readback test under QEMU/Mesa software GL. This verifies the narrow host-rendered clear/transfer path, not shader execution, general geometry rendering on VirGL, or physical GPU acceleration. Overall workflow failed because the separate VM regression job failed. Do not mark the entire build verified.
+
+## Remaining graphics development
+
+- VirGL: capability-set discovery and negotiation, vertex/index buffers, shader programs, draw calls, textures, depth attachments, synchronization and resource lifecycle; verify rendered geometry, not only clear colors.
+- OpenGL: select a defined API version/profile, implement its actual entry points, context/state and shader semantics, and run appropriate conformance tests. The existing gfx_immediate interface is not OpenGL.
+- Vulkan: implement an actual loader-compatible driver/interface, instance/device/queue, memory and resource management, SPIR-V/pipelines, descriptors, command recording and synchronization; validate against Vulkan tests. The existing gfx_list interface is not Vulkan.
+- Physical Intel, AMD and NVIDIA: first identify a specific PCI vendor/device/revision and supported generation. Then use generation-specific documentation and a dedicated test machine for initialization, memory mapping, interrupts, firmware, command submission and display. Read-only inventory is not a driver.
+- Physical test evidence: use the existing GPU inventory option in an isolated test environment, record PCI device ID and revision, preserve serial logs, and independently verify driver initialization and rendered output. Do not claim hardware support from QEMU or CPU rasterization.
