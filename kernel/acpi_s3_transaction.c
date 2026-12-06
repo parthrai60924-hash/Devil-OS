@@ -1,7 +1,9 @@
 #include "acpi_s3_transaction.h"
 static int finish(acpi_s3_transaction *t,int woke){
     if(!t||t->busy||!t->prepared||!t->devices)return 0;
+    if(t->woke&&!woke)return 0;
     t->busy=1;
+    if(woke)t->woke=1;
     if(woke&&t->aps&&!acpi_ap_restart_run(t->aps,t->targets,t->restart_ops,t->restart_timeout)){
         t->busy=0;return 0;
     }
@@ -9,7 +11,7 @@ static int finish(acpi_s3_transaction *t,int woke){
         t->busy=0;return 0;
     }
     if(!acpi_resume_devices(t->devices)){t->busy=0;return 0;}
-    t->prepared=0;t->devices=0;t->facs=0;t->facs_size=0;t->aps=0;t->targets=0;t->restart_ops=0;t->restart_timeout=0;t->busy=0;return 1;
+    t->prepared=0;t->devices=0;t->facs=0;t->facs_size=0;t->aps=0;t->targets=0;t->restart_ops=0;t->restart_timeout=0;t->woke=0;t->busy=0;return 1;
 }
 int acpi_s3_finish(acpi_s3_transaction *t){return finish(t,0);}
 int acpi_s3_finish_after_wake(acpi_s3_transaction *t){return finish(t,1);}
