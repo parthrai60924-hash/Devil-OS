@@ -1,60 +1,24 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
-
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
-
-LIMINE="vendor/limine-binary"
-
-command -v xorriso >/dev/null || {
-    echo "ERROR: xorriso is not installed."
-    exit 1
-}
-
-command -v gmake >/dev/null || {
-    echo "ERROR: gmake is not installed."
-    exit 1
-}
-
-# Build the kernel using the existing Makefile.
-gmake
-
-# Verify the existing Limine files.
-for f in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
-    if [ ! -f "$LIMINE/$f" ]; then
-        echo "ERROR: Missing $LIMINE/$f"
-        exit 1
-    fi
+cd "$(dirname "$0")/.."
+bash scripts/restore-dependencies.sh
+bash scripts/restore-disk.sh
+command -v xorriso >/dev/null
+make CC="${DEVIL_CC:-clang}" LD="${DEVIL_LD:-ld.lld}" READELF="${DEVIL_READELF:-llvm-readelf}"
+limine=vendor/limine-binary
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/boot/limine" "$stage/EFI/BOOT"
+cp build/DEVIL.ELF "$stage/boot/"
+cp boot/limine.conf "$stage/boot/limine/"
+for f in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin; do
+  cp "$limine/$f" "$stage/boot/limine/"
 done
-
-# Recreate the ISO staging directory.
-rm -rf iso_root
-mkdir -p iso_root/boot/limine
-mkdir -p iso_root/EFI/BOOT
-
-# Copy the kernel and Limine configuration.
-cp build/DEVIL.ELF iso_root/boot/DEVIL.ELF
-cp boot/limine.conf iso_root/boot/limine/limine.conf
-
-# Copy Limine boot files.
-cp "$LIMINE/limine-bios.sys" iso_root/boot/limine/
-cp "$LIMINE/limine-bios-cd.bin" iso_root/boot/limine/
-cp "$LIMINE/limine-uefi-cd.bin" iso_root/boot/limine/
-cp "$LIMINE/BOOTX64.EFI" iso_root/EFI/BOOT/
-
-# Create the bootable ISO.
-xorriso -as mkisofs \
-    -R -r -J \
-    -b boot/limine/limine-bios-cd.bin \
-    -no-emul-boot -boot-load-size 4 -boot-info-table \
-    --efi-boot boot/limine/limine-uefi-cd.bin \
-    -efi-boot-part --efi-boot-image --protective-msdos-label \
-    iso_root -o build/DEVIL-OS.iso
-
-# Install Limine BIOS boot code.
-"$LIMINE/limine" bios-install build/DEVIL-OS.iso
-
-echo ""
-echo "DEVIL OS ISO created successfully:"
-echo "$ROOT/build/DEVIL-OS.iso"
+cp "$limine/BOOTX64.EFI" "$stage/EFI/BOOT/"
+xorriso -as mkisofs -R -r -J \
+  -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
+  --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part -efi-boot-image \
+  --protective-msdos-label "$stage" -o build/DEVIL-OS.iso.tmp
+"$limine/limine" bios-install build/DEVIL-OS.iso.tmp
+mv build/DEVIL-OS.iso.tmp build/DEVIL-OS.iso
+echo "ISO created: build/DEVIL-OS.iso"
