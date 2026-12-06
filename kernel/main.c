@@ -248,7 +248,8 @@ static int power_send_ipi(unsigned lapic){
     return tries<100000;
 }
 static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applied){
-    unsigned sent[POWER_AP_MAX]={0};
+    unsigned sent[POWER_AP_MAX];
+    for(unsigned i=0;i<POWER_AP_MAX;i++) ((volatile unsigned *)sent)[i]=0;
     unsigned good=0;*applied=0;
     for(unsigned i=0;i<power_ap_count;i++){
         if(!__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE))continue;
