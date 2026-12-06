@@ -20,4 +20,7 @@ int ata_nvme_read_sector(uint32_t lba, uint16_t *buffer);
 int ata_ahci_capacity(uint64_t *size);
 int ata_nvme_capacity(uint64_t *size);
 
+/* Only a deliberately marked disposable 64 MiB test image is writable. */
+int ata_ahci_fixture_write(uint32_t lba,const uint16_t *buffer);
+int ata_nvme_fixture_write(uint32_t lba,const uint16_t *buffer);
 #endif

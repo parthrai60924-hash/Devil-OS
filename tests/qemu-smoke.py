@@ -14,6 +14,8 @@ p.add_argument("--usb", action="store_true")
 p.add_argument("--mouse", action="store_true")
 p.add_argument("--ehci", action="store_true")
 p.add_argument("--storage", choices=["ahci","nvme"])
+p.add_argument("--write", action="store_true")
+p.add_argument("--audio", action="store_true")
 p.add_argument("--gpu", action="store_true")
 p.add_argument("--net", choices=["rtl8139", "virtio"])
 a = p.parse_args()
@@ -31,7 +33,7 @@ with tempfile.TemporaryDirectory() as td:
     if a.ehci or a.storage:
         disk=pathlib.Path(td)/"test.img"
         with disk.open("wb") as f:
-            f.write(b"DEVILTEST")
+            f.write(b"DEVIL-OS-DISPOSABLE-WRITE-TEST-V1" if a.write else b"DEVILTEST")
             f.truncate(64*1024*1024)
         cmd += ["-drive", "if=none,id=fixture,format=raw,file="+str(disk)+",snapshot=on"]
         if a.ehci:
@@ -40,6 +42,8 @@ with tempfile.TemporaryDirectory() as td:
             cmd += ["-device","ich9-ahci,id=ahci","-device","ide-hd,bus=ahci.0,drive=fixture"]
         else:
             cmd += ["-device","nvme,drive=fixture,serial=DEVILTEST"]
+    if a.audio:
+        cmd += ["-audiodev","none,id=audio0","-device","intel-hda","-device","hda-duplex,audiodev=audio0"]
     if a.gpu:
         cmd += ["-device", "virtio-gpu-pci"]
     if a.net:
@@ -69,8 +73,11 @@ with tempfile.TemporaryDirectory() as td:
             wait_for("USB: EHCI high-speed device descriptor received.", 5)
             print("QEMU EHCI descriptor smoke passed")
         if a.storage:
-            wait_for("STORAGE: test sector marker verified.", 5)
-            print("QEMU "+a.storage+" read smoke passed")
+            wait_for("STORAGE: fixture write, flush and readback passed." if a.write else "STORAGE: test sector marker verified.", 5)
+            print("QEMU "+a.storage+(" write/flush/readback smoke passed" if a.write else " read smoke passed"))
+        if a.audio:
+            wait_for("AUDIO: capture DMA smoke passed.", 5)
+            print("QEMU HDA input DMA smoke passed (silent virtual source, not a live microphone)")
         if a.usb or a.mouse:
             wait_for("USB: xHCI boot "+("mouse" if a.mouse else "keyboard")+" configured.", 2)
             with socket.socket(socket.AF_UNIX) as s:

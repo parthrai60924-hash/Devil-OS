@@ -16,3 +16,5 @@ VirtIO GPU: experimental modern PCI 2D resource/scanout/transfer/flush with opt-
 Additional CI smoke tests exercise VirtIO 2D scanout and isolated QEMU DHCP for RTL8139 and legacy VirtIO. These experimental steps are non-blocking; inspect their individual logs rather than relying on the workflow's overall green status.
 
 EHCI: opt-in high-speed direct root-port EP0 descriptor transfer via asynchronous QH/qTD schedule added. No periodic, bulk, hub or companion controller support. Additional QEMU tests use synthetic disposable disk images for EHCI/AHCI/NVMe and check actual mouse movement reports. These experimental tests are non-blocking and unverified until logs confirm each marker.
+
+AHCI/NVMe: added explicitly opted-in sector write, flush and readback on a 64 MiB disposable fixture identified by its exact first-sector signature. Normal VFS backends remain read-only; original disk image and physical disks must not be used for the write test. HDA input DMA smoke test uses a silent virtual audio backend, not a real microphone. New test results pending.

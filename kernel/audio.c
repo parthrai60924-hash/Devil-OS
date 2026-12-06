@@ -308,6 +308,7 @@ int audio_play_test(void)
 
 int audio_test_input(unsigned *peak)
 {
+    if (!peak) return 0;
     *peak = 0;
     if (!audio_transfer(1)) {
         serial_print("AUDIO: Input DMA test failed.\r\n");

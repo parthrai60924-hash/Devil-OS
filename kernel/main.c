@@ -167,9 +167,23 @@ void kernel_main(void)
             if(match)serial_print("STORAGE: test sector marker verified.\r\n");
         }
     }
+    if(boot_option("ahci-write-test")||boot_option("nvme-write-test")){
+        int nvme=boot_option("nvme-write-test");
+        uint16_t expected[256],actual[256];
+        for(unsigned i=0;i<256;i++)expected[i]=(uint16_t)(0x5a00u^i);
+        int ok=nvme?ata_nvme_fixture_write(1,expected):ata_ahci_fixture_write(1,expected);
+        if(ok)ok=nvme?ata_nvme_read_sector(1,actual):ata_ahci_read_sector(1,actual);
+        if(ok)for(unsigned i=0;i<256;i++)if(expected[i]!=actual[i])ok=0;
+        serial_print(ok?"STORAGE: fixture write, flush and readback passed.\r\n":"STORAGE: fixture write test failed or refused.\r\n");
+    }
     network_init();
     if(boot_option("network-test")) serial_print(network_dhcp()?"NETWORK: DHCP smoke passed.\r\n":"NETWORK: DHCP smoke failed.\r\n");
     audio_init();
+    if(boot_option("audio-test")){
+        unsigned peak=0;
+        if(audio_test_input(&peak))serial_print("AUDIO: capture DMA smoke passed.\r\n");
+        if(peak)serial_print("AUDIO: nonzero input samples received.\r\n");
+    }
     vga_init();
     if(boot_option("gpu-test")&&virtio_gpu_init()) mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
     boot_screen_progress(70);

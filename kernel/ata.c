@@ -296,6 +296,18 @@ static int ahci_wait(volatile uint32_t *reg, uint32_t mask)
     return 0;
 }
 
+/* Deliberately restricted to a marked, disposable 64 MiB test image.
+ * Validate the complete first sector before issuing any write. */
+static int write_fixture(const volatile uint8_t *data,uint64_t capacity,uint32_t lba){
+    static const char marker[]="DEVIL-OS-DISPOSABLE-WRITE-TEST-V1";
+    if(capacity!=131072||lba==0||lba>=capacity)return 0;
+    for(unsigned i=0;i<512;i++){
+        uint8_t expected=i<sizeof(marker)-1?(uint8_t)marker[i]:0;
+        if(data[i]!=expected)return 0;
+    }
+    return 1;
+}
+
 static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
                          uint64_t physical, uint8_t command, uint32_t lba)
 {
@@ -305,12 +317,13 @@ static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
     volatile uint32_t *table = page + 320;
     for (unsigned i = 0; i < 36; i++)
         table[i] = 0;
-    page[0] = 5 | (1u << 16); /* Five DWORDs of host-to-device FIS, one PRD. */
+    unsigned bytes=command==0xea?0:512;
+    page[0] = 5 | (bytes?1u<<16:0) | (command==0x35?1u<<6:0);
     page[1] = 0;
     page[2] = (uint32_t)(physical + 1280);
     page[3] = (physical + 1280) >> 32;
     table[0] = 0x8027u | ((uint32_t)command << 16);
-    if (command == 0x25) {
+    if (command == 0x25 || command == 0x35) {
         table[1] = (1u << 30) | (lba & 0xffffffu);
         table[2] = lba >> 24;
         table[3] = 1;       /* Read one logical sector. */
@@ -319,12 +332,13 @@ static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
     table[33] = (physical + 2048) >> 32;
     table[35] = 511;
     port[AHCI_IS] = UINT32_MAX;
+    __asm__ volatile("mfence" ::: "memory");
     port[AHCI_CI] = 1;
     return ahci_wait(&port[AHCI_CI], 1) && !(port[AHCI_IS] & (1u << 30)) &&
-           !(port[AHCI_TFD] & 1u) && page[1] == 512;
+           !(port[AHCI_TFD] & 1u) && page[1] == bytes;
 }
 
-static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size)
+static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size, const uint16_t *input)
 {
     uint32_t command = port[AHCI_CMD];
     if (port[AHCI_CI] || port[AHCI_SACT] || (port[AHCI_TFD] & 0x88))
@@ -366,9 +380,16 @@ static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t lba, uint16_t 
         if ((identify[106] & 0xd000u) == 0x5000u)
             ok = ok && identify[117] == 256 && identify[118] == 0;
     }
-    if (ok && !size)
+    if(ok && input){
+        volatile uint8_t *bytes=(volatile uint8_t *)(page+512);
+        ok=ahci_transfer(port,page,physical,0x25,0)&&write_fixture(bytes,capacity,lba);
+        if(ok){
+            for(unsigned i=0;i<256;i++){bytes[2*i]=(uint8_t)input[i];bytes[2*i+1]=(uint8_t)(input[i]>>8);}
+            ok=ahci_transfer(port,page,physical,0x35,lba)&&ahci_transfer(port,page,physical,0xea,0);
+        }
+    }else if (ok && !size)
         ok = ahci_transfer(port, page, physical, 0x25, lba);
-    if (ok && !size) {
+    if (ok && !size && !input) {
         volatile uint8_t *bytes = (volatile uint8_t *)(page + 512);
         uint32_t sum = 0;
         for (unsigned i = 0; i < 512; i++)
@@ -397,7 +418,7 @@ fail_before_dma:
     return 0;
 }
 
-static int ahci_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size)
+static int ahci_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size, const uint16_t *input)
 {
     static volatile uint32_t *controller;
     if (!controller) {
@@ -425,7 +446,7 @@ static int ahci_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *
             continue;
         volatile uint32_t *port = controller + 64 + 32 * i;
         if ((port[AHCI_SSTS] & 0xf) == 3 && port[AHCI_SIG] == 0x101)
-            return ahci_read_diagnostic(port, lba, out, checksum, size);
+            return ahci_read_diagnostic(port, lba, out, checksum, size, input);
     }
     return 0;
 }
@@ -634,12 +655,12 @@ static int nvme_command(nvme_queue_t *queue, unsigned opcode, uint32_t namespace
     return 0;
 }
 
-static int nvme_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size)
+static int nvme_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *size, const uint16_t *input)
 {
     static const pci_device_t *controller;
     static volatile uint32_t *regs;
     static int failed_reset;
-    if ((!checksum && !out && !size) || failed_reset)
+    if ((!checksum && !out && !size && !input) || failed_reset)
         return 0;
 
     if (!regs) {
@@ -704,7 +725,7 @@ static int nvme_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *
         !nvme_command(&admin, NVME_IDENTIFY, NVME_NAMESPACE, buffer, 0, 0))
         goto reset;
 
-    volatile const uint8_t *data = (volatile const uint8_t *)(pages + 4 * page_words);
+    volatile uint8_t *data = (volatile uint8_t *)(pages + 4 * page_words);
     uint64_t capacity=(uint64_t)pages[4 * page_words] | (uint64_t)pages[4 * page_words + 1]<<32;
     unsigned format = (data[26] & 15) | ((data[26] >> 1) & 0x30);
     unsigned descriptor = 128 + 4 * format;
@@ -718,9 +739,16 @@ static int nvme_read(uint32_t lba, uint16_t *out, uint32_t *checksum, uint64_t *
     uint32_t queue_options = ((NVME_QUEUE_ENTRIES - 1) << 16) | 1;
     if (!nvme_command(&admin, NVME_CREATE_CQ, 0, io_completion, queue_options, 1) ||
         !nvme_command(&admin, NVME_CREATE_SQ, 0, io_submission, queue_options, (1u << 16) | 1) ||
-        !nvme_command(&io, NVME_READ, NVME_NAMESPACE, buffer, lba, 0))
+        !nvme_command(&io, NVME_READ, NVME_NAMESPACE, buffer, input?0:lba, 0))
         goto reset;
 
+    if(input){
+        if(!write_fixture(data,capacity,lba))goto reset;
+        for(unsigned i=0;i<256;i++){data[i*2]=(uint8_t)input[i];data[i*2+1]=(uint8_t)(input[i]>>8);}
+        if(!nvme_command(&io,1,NVME_NAMESPACE,buffer,lba,0)||
+           !nvme_command(&io,0,NVME_NAMESPACE,0,0,0))goto reset;
+        ok=1;goto reset;
+    }
     uint32_t sum = 0;
     for (unsigned i = 0; i < 512; i++)
         sum += data[i];
@@ -746,10 +774,13 @@ unsafe:
 }
 
 /* Read-only access, using the existing diagnostic controller ownership path. */
-int ata_ahci_test(uint32_t *sum) { return sum && ahci_read(0,0,sum,0); }
-int ata_nvme_test(uint32_t *sum) { return sum && nvme_read(0,0,sum,0); }
-int ata_ahci_read_sector(uint32_t lba,uint16_t *out) { return out && ahci_read(lba,out,0,0); }
-int ata_nvme_read_sector(uint32_t lba,uint16_t *out) { return out && nvme_read(lba,out,0,0); }
+int ata_ahci_test(uint32_t *sum) { return sum && ahci_read(0,0,sum,0,0); }
+int ata_nvme_test(uint32_t *sum) { return sum && nvme_read(0,0,sum,0,0); }
+int ata_ahci_read_sector(uint32_t lba,uint16_t *out) { return out && ahci_read(lba,out,0,0,0); }
+int ata_nvme_read_sector(uint32_t lba,uint16_t *out) { return out && nvme_read(lba,out,0,0,0); }
 
-int ata_ahci_capacity(uint64_t *size) { return size && ahci_read(0,0,0,size); }
-int ata_nvme_capacity(uint64_t *size) { return size && nvme_read(0,0,0,size); }
+int ata_ahci_capacity(uint64_t *size) { return size && ahci_read(0,0,0,size,0); }
+int ata_nvme_capacity(uint64_t *size) { return size && nvme_read(0,0,0,size,0); }
+
+int ata_ahci_fixture_write(uint32_t lba,const uint16_t *p){return p&&ahci_read(lba,0,0,0,p);}
+int ata_nvme_fixture_write(uint32_t lba,const uint16_t *p){return p&&nvme_read(lba,0,0,0,p);}
