@@ -2,6 +2,7 @@
 #include <limine.h>
 
 #include "memory.h"
+#include "acpi_power.h"
 #include "serial.h"
 #include "mmio.h"
 #include "timer.h"
@@ -471,8 +472,14 @@ void platform_acpi_init(void)
         if (!table)
             continue;
         unsigned size = acpi_u32(table + 4);
-        if (acpi_signature(table, "FACP") && size >= 116)
+        if (!(acpi_flags & ACPI_FADT) && acpi_signature(table, "FACP") && size >= 116) {
             acpi_flags |= ACPI_FADT;
+            uint64_t dsdt_addr=size>=148?acpi_u64(table+140):0;
+            if(!dsdt_addr)dsdt_addr=acpi_u32(table+40);
+            const uint8_t *dsdt=acpi_table(dsdt_addr);
+            if(dsdt&&!acpi_signature(dsdt,"DSDT"))dsdt=0;
+            acpi_power_configure(table,size,dsdt,dsdt?acpi_u32(dsdt+4):0);
+        }
         else if (!(acpi_flags & ACPI_MADT) && acpi_signature(table, "APIC") && size >= 44)
             acpi_scan_madt(table, size);
         else if (!(acpi_flags & ACPI_HPET) && acpi_signature(table, "HPET") && size >= 56)
@@ -490,6 +497,8 @@ const char *platform_acpi_line(unsigned index)
         case 3: return timer_uses_hpet() ? "HPET UPTIME ACTIVE - PIT SCHEDULER" :
                        acpi_flags & ACPI_COUNTER ? "HPET COUNTER WORKING - PIT STILL ACTIVE" :
                        acpi_flags & ACPI_HPET ? "HPET COUNTER NOT ACTIVE" : "HPET UNAVAILABLE";
+        case 4: return acpi_power_s5_available()?"ACPI STATIC S5 AVAILABLE":"ACPI S5 UNAVAILABLE";
+        case 5: return acpi_power_reset_available()?"ACPI RESET REGISTER AVAILABLE":"ACPI RESET UNAVAILABLE";
         default: return 0;
     }
 }

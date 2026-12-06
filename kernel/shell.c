@@ -5,6 +5,7 @@
 #include "serial.h"
 #include "cpu.h"
 #include "memory.h"
+#include "acpi_power.h"
 #include "timer.h"
 #include "interrupts.h"
 #include "keyboard.h"
@@ -561,6 +562,7 @@ static void show_network(void)
 
 void shell_reboot_guest(void)
 {
+    if (acpi_power_reset()) { gui_console_add_line("ACPI RESET REQUESTED"); return; }
     for (unsigned poll = 0; poll < 100000; poll++) {
         uint8_t status;
         __asm__ volatile ("inb $0x64, %0" : "=a"(status));
@@ -596,7 +598,7 @@ static void execute_command(void)
         gui_console_add_line("CPU MEMORY HARDWARE PCI USB NET DHCP");
         gui_console_add_line("SOUND TONE MIC VOLUP VOLDOWN");
         gui_console_add_line("PMM ALLOC FREE");
-        gui_console_add_line("TIME UPTIME IDT ACPI REBOOT");
+        gui_console_add_line("TIME UPTIME IDT ACPI REBOOT SHUTDOWN");
         gui_console_add_line("LS PWD CD MKDIR TOUCH");
         gui_console_add_line("CAT WRITE RM TREE ATA ATA_TEST AHCI VIRTIO NVME");
         gui_console_add_line("CLEAR PS PROC");
@@ -736,6 +738,9 @@ static void execute_command(void)
     else if (command_is("VOLDOWN") || command_is("voldown")) {
         audio_adjust_volume(-10);
         gui_console_add_line("OUTPUT VOLUME DECREASED");
+    }
+    else if (command_is("SHUTDOWN") || command_is("shutdown")) {
+        gui_console_add_line(acpi_power_shutdown()?"ACPI S5 REQUESTED":"ACPI S5 UNAVAILABLE");
     }
     else if (command_is("REBOOT") || command_is("reboot")) {
         shell_reboot_guest();
