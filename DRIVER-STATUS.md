@@ -12,3 +12,5 @@ All new hardware code requires isolated VM testing. Do not use experimental stor
 CI now includes a BIOS desktop boot smoke test and an explicitly experimental xHCI keyboard input test in QEMU. The USB test is non-blocking while bring-up is in progress; a successful overall workflow does not prove USB passed. No physical disk is attached to these test VMs.
 
 VirtIO GPU: experimental modern PCI 2D resource/scanout/transfer/flush with opt-in GPU Test boot entry. CPU rendering, NOT 3D acceleration. Wi-Fi: bounded beacon/probe-response parser and PCI wireless candidate inventory; no chipset radio driver, association, WPA, or connectivity. Both require further work. Latest pre-GPU build passed desktop and USB keyboard QEMU smoke tests.
+
+Additional CI smoke tests exercise VirtIO 2D scanout and isolated QEMU DHCP for RTL8139 and legacy VirtIO. These experimental steps are non-blocking; inspect their individual logs rather than relying on the workflow's overall green status.

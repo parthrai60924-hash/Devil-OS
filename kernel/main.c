@@ -160,6 +160,7 @@ void kernel_main(void)
     block_device_select(storage);
     if (storage != BLOCK_ATA) serial_print(block_device_present()?"STORAGE: read-only backend ready.\r\n":"STORAGE: requested backend unavailable.\r\n");
     network_init();
+    if(boot_option("network-test")) serial_print(network_dhcp()?"NETWORK: DHCP smoke passed.\r\n":"NETWORK: DHCP smoke failed.\r\n");
     audio_init();
     vga_init();
     if(boot_option("gpu-test")&&virtio_gpu_init()) mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());

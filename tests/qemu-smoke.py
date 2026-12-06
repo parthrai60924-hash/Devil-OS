@@ -11,6 +11,8 @@ import time
 p = argparse.ArgumentParser()
 p.add_argument("iso")
 p.add_argument("--usb", action="store_true")
+p.add_argument("--gpu", action="store_true")
+p.add_argument("--net", choices=["rtl8139", "virtio"])
 a = p.parse_args()
 iso = str(pathlib.Path(a.iso).resolve())
 with tempfile.TemporaryDirectory() as td:
@@ -23,6 +25,10 @@ with tempfile.TemporaryDirectory() as td:
            "-no-reboot", "-no-shutdown"]
     if a.usb:
         cmd += ["-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0"]
+    if a.gpu:
+        cmd += ["-device", "virtio-gpu-pci"]
+    if a.net:
+        cmd += ["-netdev", "user,id=isolated,restrict=on", "-device", ("rtl8139" if a.net=="rtl8139" else "virtio-net-pci,disable-modern=on")+",netdev=isolated"]
     vm = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     def serial():
         return log.read_text(errors="replace") if log.exists() else ""
@@ -37,6 +43,13 @@ with tempfile.TemporaryDirectory() as td:
         raise RuntimeError("Missing guest marker: " + marker)
     try:
         wait_for("Desktop displayed.", 65)
+        if a.gpu:
+            wait_for("VIDEO: VirtIO GPU 2D scanout ready.", 5)
+            wait_for("VIDEO: VirtIO GPU resource transfer and flush completed.", 5)
+            print("QEMU VirtIO GPU 2D smoke passed")
+        if a.net:
+            wait_for("NETWORK: DHCP smoke passed.", 5)
+            print("QEMU "+a.net+" DHCP smoke passed")
         if a.usb:
             wait_for("USB: xHCI boot keyboard configured.", 2)
             with socket.socket(socket.AF_UNIX) as s:
