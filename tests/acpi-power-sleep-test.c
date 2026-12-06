@@ -7,9 +7,7 @@
 int cpu_power_policy_save(cpu_power_saved_policy *saved){(void)saved;return 0;}
 int cpu_power_policy_restore(const cpu_power_saved_policy *saved){(void)saved;return 0;}
 volatile void *memory_acpi_nvs(uint64_t physical,unsigned bytes){(void)physical;(void)bytes;return 0;}
-int acpi_cppc_open(acpi_cppc *out,const aml_value *value,const acpi_cppc_io *io){
-    (void)out;(void)value;(void)io;return 0;
-}
+uint64_t timer_monotonic_ticks(void){return 0;}
 
 static const uint8_t aml[]={
     0x5b,0x80,'R','E','G','0',1,0x0a,0x20,0x0a,1,
@@ -30,6 +28,9 @@ static int prepare(void *p,unsigned state){fixture *f=p;assert(state==1);f->even
 static int enter(void *p,unsigned state,unsigned a,unsigned b){fixture *f=p;assert(state==1&&a==1&&b==2);f->events[f->count++]=3;return 1;}
 static int resume(void *p,unsigned state){fixture *f=p;assert(state==1);f->events[f->count++]=4;return 1;}
 static void rollback(void *p,unsigned state){fixture *f=p;assert(state==1);f->events[f->count++]=5;}
+static unsigned policy_fail;
+static int policy_save(void *p){fixture *f=p;f->events[f->count++]=6;return 1;}
+static int policy_restore(void *p){fixture *f=p;f->events[f->count++]=7;return !policy_fail;}
 int main(void){
     uint8_t fadt[116]={0},dsdt[36+sizeof(aml)]={0};
     fadt[56]=0;fadt[57]=1;fadt[64]=0;fadt[65]=2;fadt[88]=4;
@@ -51,5 +52,18 @@ int main(void){
     f.count=f.writes=0;f.value=0;f.allow=0;
     assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_FAILED);
     assert(f.count==0); /* failed _PTS stops before platform entry */
-    puts("ACPI optional _PTS/_WAK calls bracket mock sleep and fail closed.");
+    f.count=0;f.allow=1;
+    acpi_cpu_policy_ops policy={&f,policy_save,policy_restore};
+    assert(acpi_power_bind_cpu_policy(&policy));
+    assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_RESUMED);
+    assert(f.count==7&&f.events[0]==6&&f.events[6]==7);
+    f.count=0;policy_fail=1;
+    assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_FAILED);
+    assert(f.count==7&&!acpi_power_bind_cpu_policy(&policy));
+    assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_FAILED&&f.count==7);
+    policy_fail=0;assert(acpi_power_retry_cpu_policy()&&f.count==8&&f.events[7]==7);
+    f.count=0;f.allow=0;
+    assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_FAILED);
+    assert(f.count==2&&f.events[0]==6&&f.events[1]==7);
+    puts("ACPI firmware hooks and platform policy save/restore/retry tests passed.");
 }
