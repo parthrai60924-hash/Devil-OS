@@ -22,6 +22,12 @@ int network_wifi_attach(wifi_mgr *m){
     if(backend || wireless || !m || wifi_mgr_state(m)!=WIFI_MGR_CONNECTED || !m->sta.link.active || !m->sta.link.data.ready)return 0;
     wireless=m;lease=(dhcp_lease_t){0};return 1;
 }
+int network_wifi_handover(wifi_mgr *old,wifi_mgr *candidate){
+    if(backend||!old||wireless!=old||!candidate||candidate==old||
+       wifi_mgr_state(candidate)!=WIFI_MGR_CONNECTED||
+       !candidate->sta.link.active||!candidate->sta.link.data.ready)return 0;
+    wireless=candidate;lease=(dhcp_lease_t){0};return 1;
+}
 void network_wifi_detach(void){if(wireless){wireless=0;lease=(dhcp_lease_t){0};}}
 static int wireless_ready(void){return wireless && wifi_mgr_state(wireless)==WIFI_MGR_CONNECTED && wireless->sta.link.active && wireless->sta.link.data.ready;}
 void network_wifi_poll(uint64_t now_ms){if(wireless){wifi_mgr_poll(wireless,now_ms);if(!wireless_ready())network_wifi_detach();}}

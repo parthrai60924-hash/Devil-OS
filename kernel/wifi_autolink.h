@@ -37,4 +37,15 @@ int wifi_discovery_start(wifi_discovery *,wifi_channel_config,void *,
     const uint8_t mac[6],const uint8_t *,size_t,unsigned,const uint8_t *,size_t);
 void wifi_discovery_poll(wifi_discovery *,uint64_t);
 int wifi_discovery_stop(wifi_discovery *);
+/* Optional make-before-break handover using TWO independently initialized
+ * radios with distinct station MACs. Caller selects a fresh target beacon
+ * for the same configured network. No 802.11r or IP continuity guarantee.
+ * Both links must remain allocated and calls must be serialized.
+ * Poll return: 0 pending, 1 switched, -1 rejected, -2 old radio stop failed
+ * after successful switch (keep old DMA allocations pinned).
+ */
+int wifi_roam_prepare(wifi_autolink *old,wifi_autolink *candidate,
+    const ar9285_init_config *,ar9285_init_result *,const uint8_t mac[6],
+    const uint8_t *,size_t,unsigned,const uint8_t *,size_t,uint64_t);
+int wifi_roam_poll(wifi_autolink *old,wifi_autolink *candidate,uint64_t);
 #endif

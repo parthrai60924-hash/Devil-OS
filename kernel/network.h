@@ -19,6 +19,9 @@ unsigned network_receive(uint8_t *, unsigned);
 /* Caller-owned connected Wi-Fi station; attach only when Ethernet inactive.
  * Caller must serialize calls, poll the manager, and detach before freeing it. */
 int network_wifi_attach(wifi_mgr *);
+/* Replace the attached station only after the candidate is authenticated.
+ * A different link invalidates the DHCP lease. Serialized task context. */
+int network_wifi_handover(wifi_mgr *old,wifi_mgr *candidate);
 void network_wifi_detach(void);
 void network_wifi_poll(uint64_t now_ms);
 

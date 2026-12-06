@@ -134,3 +134,37 @@ void wifi_discovery_poll(wifi_discovery *d,uint64_t now){
     default:return;
     }
 }
+
+int wifi_roam_prepare(wifi_autolink *old,wifi_autolink *candidate,
+    const ar9285_init_config *c,ar9285_init_result *s,const uint8_t mac[6],
+    const uint8_t *beacon,size_t n,unsigned h2e,const uint8_t *pw,size_t pn,uint64_t now){
+    wifi_bss b;
+    if(!old||!candidate||old==candidate||!old->running||!old->attached||
+       !old->radio||!old->radio->active||wifi_mgr_state(&old->manager)!=WIFI_MGR_CONNECTED||
+       candidate->running||candidate->attached||!c||!c->transport||
+       c->transport==old->radio||!c->transport->engine||
+       c->transport->engine==old->radio->engine||!mac||
+       !wifi_parse_beacon(beacon,n,&b))return 0;
+    const wifi_station *sta=&old->manager.sta.link.data.station;
+    if(discovery_equal(mac,sta->mac,6)||discovery_equal(b.bssid,sta->ap,6)||
+       b.ssid_length!=sta->ssid_len||
+       !discovery_equal((const uint8_t *)b.ssid,(const uint8_t *)sta->ssid,sta->ssid_len))return 0;
+    return wifi_autolink_connect(candidate,c,s,mac,beacon,n,h2e,pw,pn,now);
+}
+int wifi_roam_poll(wifi_autolink *old,wifi_autolink *candidate,uint64_t now){
+    if(!old||!candidate||old==candidate||!old->attached||!candidate->running||
+       candidate->attached||!candidate->radio||candidate->radio==old->radio)return -1;
+    /* Do not call autolink_poll on candidate: the old station owns network I/O. */
+    if(!candidate->radio->active){(void)wifi_autolink_stop(candidate);return -1;}
+    wifi_mgr_poll(&candidate->manager,now);
+    unsigned state=wifi_mgr_state(&candidate->manager);
+    if(state==WIFI_MGR_FAILED||state==WIFI_MGR_IDLE||!candidate->radio->active){
+        (void)wifi_autolink_stop(candidate);return -1;
+    }
+    if(state!=WIFI_MGR_CONNECTED)return 0;
+    if(!network_wifi_handover(&old->manager,&candidate->manager)){
+        (void)wifi_autolink_stop(candidate);return -1;
+    }
+    old->attached=0;candidate->attached=1;
+    return wifi_autolink_stop(old)?1:-2;
+}
