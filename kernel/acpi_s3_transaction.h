@@ -12,7 +12,7 @@ typedef struct {
     volatile uint8_t *facs;
     size_t facs_size;
     acpi_facs_saved saved;
-    unsigned prepared, busy;
+    unsigned prepared, busy, woke;
     acpi_ap_restart_state *aps;
     const acpi_ap_restart_target *targets;
     const acpi_ap_restart_ops *restart_ops;
