@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include "network.h"
+#include "wifi_mgr.h"
 #include "e1000.h"
 #include "rtl8139.h"
 #include "virtio_net.h"
@@ -12,6 +13,18 @@ static char adapter_id[10];
 static const pci_device_t *selected_adapter;
 static const char *status = "NO ETHERNET ADAPTER";
 static dhcp_lease_t lease;
+static wifi_mgr *wireless;
+
+/* Explicitly attach a caller-owned, connected station. No hardware is
+ * enabled here. Caller serializes all calls and keeps the station alive
+ * until detach; poll it regularly, including during DHCP. */
+int network_wifi_attach(wifi_mgr *m){
+    if(backend || wireless || !m || wifi_mgr_state(m)!=WIFI_MGR_CONNECTED || !m->sta.link.active || !m->sta.link.data.ready)return 0;
+    wireless=m;lease=(dhcp_lease_t){0};return 1;
+}
+void network_wifi_detach(void){if(wireless){wireless=0;lease=(dhcp_lease_t){0};}}
+static int wireless_ready(void){return wireless && wifi_mgr_state(wireless)==WIFI_MGR_CONNECTED && wireless->sta.link.active && wireless->sta.link.data.ready;}
+void network_wifi_poll(uint64_t now_ms){if(wireless){wifi_mgr_poll(wireless,now_ms);if(!wireless_ready())network_wifi_detach();}}
 
 static void write_hex16(char *out, uint16_t value)
 {
@@ -46,7 +59,7 @@ void network_probe(void)
 
 void network_init(void)
 {
-    if (!selected_adapter)
+    if (wireless || !selected_adapter)
         return;
     backend = 0;
     if (selected_adapter->vendor_id == 0x10ec && selected_adapter->device_id == 0x8139) {
@@ -67,12 +80,12 @@ void network_init(void)
 
 const char *network_adapter_id(void)
 {
-    return selected_adapter ? adapter_id : 0;
+    return wireless_ready() ? "WIFI" : (selected_adapter ? adapter_id : 0);
 }
 
 const char *network_status(void)
 {
-    return status;
+    return wireless ? (wireless_ready() ? "WIFI CONNECTED" : "WIFI DISCONNECTED") : status;
 }
 
 int network_dhcp(void)
@@ -91,7 +104,7 @@ int network_dhcp(void)
 
 const dhcp_lease_t *network_lease(void)
 {
-    return lease.address ? &lease : 0;
+    return lease.address && (!wireless || wireless_ready()) ? &lease : 0;
 }
 
 void network_format_ipv4(uint32_t address, char out[16])
@@ -110,6 +123,6 @@ void network_format_ipv4(uint32_t address, char out[16])
     *p = 0;
 }
 
-const uint8_t *network_mac(void) { return backend==1?e1000_mac():backend==2?rtl8139_mac():backend==3?virtio_net_mac():0; }
-int network_send(const uint8_t *p,unsigned n) { return backend==1?e1000_send(p,n):backend==2?rtl8139_send(p,n):backend==3?virtio_net_send(p,n):0; }
-unsigned network_receive(uint8_t *p,unsigned n) { return backend==1?e1000_receive(p,n):backend==2?rtl8139_receive(p,n):backend==3?virtio_net_receive(p,n):0; }
+const uint8_t *network_mac(void) { return wireless ? (wireless_ready()?wireless->sta.link.data.station.mac:0) : backend==1?e1000_mac():backend==2?rtl8139_mac():backend==3?virtio_net_mac():0; }
+int network_send(const uint8_t *p,unsigned n) { return wireless ? (wireless_ready()?wifi_mgr_send(wireless,p,n):0) : backend==1?e1000_send(p,n):backend==2?rtl8139_send(p,n):backend==3?virtio_net_send(p,n):0; }
+unsigned network_receive(uint8_t *p,unsigned n) { return wireless ? (wireless_ready()?(unsigned)wifi_mgr_recv(wireless,p,n):0) : backend==1?e1000_receive(p,n):backend==2?rtl8139_receive(p,n):backend==3?virtio_net_receive(p,n):0; }
