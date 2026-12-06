@@ -82,6 +82,12 @@ static int field_access(const aml_namespace *ns,const aml_object *f,uint64_t *va
 }
 static int expr(const aml_namespace *,cursor *,frame *,unsigned,aml_value *);
 static int call(const aml_namespace *,const aml_object *,const uint64_t *,unsigned,unsigned *,unsigned,aml_value *);
+/* Freestanding kernel: avoid compiler-emitted libc memcpy for AML values. */
+static void copy_value(aml_value *dst,const aml_value *src){
+    volatile unsigned char *d=(volatile unsigned char *)dst;
+    const volatile unsigned char *s=(const volatile unsigned char *)src;
+    for(size_t i=0;i<sizeof(*dst);i++)d[i]=s[i];
+}
 static void clear_value(aml_value *v){
     volatile uint8_t *p=(volatile uint8_t *)v;
     for(size_t i=0;i<sizeof(*v);i++)p[i]=0;
@@ -186,7 +192,7 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
     const aml_object *o=resolve(ns,&n,search);if(!o||o->method==2||o->method==3)return 0;
     if(o->method==4)return field_access(ns,o,&v->item[0],0);
     if(o->method==1){uint64_t args[7];for(unsigned i=0;i<o->argc;i++)if(!scalar(ns,c,f,d+1,&args[i]))return 0;return call(ns,o,args,o->argc,c->budget,d+1,v);}
-    *v=o->value;return 1;
+    copy_value(v,&o->value);return 1;
 }
 static int field_bits(cursor *c,unsigned *v){
     uint8_t x,b;if(!byte(c,&x))return 0;
@@ -322,7 +328,7 @@ int aml_eval_path(const aml_namespace *ns,const char *segments,unsigned count,co
     aml_path p;p.depth=count;for(unsigned i=0;i<count;i++)p.seg[i]=key(segments+4*i);
     const aml_object *o=find(ns,&p);if(!o||o->method==2||o->method==3||argc!=o->argc)return 0;
     if(o->method==4){clear_value(out);out->count=1;return field_access(ns,o,&out->item[0],0);}
-    if(!o->method){*out=o->value;return 1;}
+    if(!o->method){copy_value(out,&o->value);return 1;}
     unsigned budget=4096;return call(ns,o,args,argc,&budget,0,out);
 }
 int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out){
