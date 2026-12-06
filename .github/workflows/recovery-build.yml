@@ -1,0 +1,42 @@
+name: DEVIL-OS recovery build
+on:
+  workflow_dispatch:
+  push:
+    branches: [devil-os-recovery]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make gcc curl git xorriso mtools binutils
+      - name: Build ISO and restore dependencies
+        run: bash scripts/build-iso.sh
+      - name: Test existing software and new components
+        run: |
+          bash tests/run-dv-tests.sh
+          bash tests/run-driver-components.sh
+          make check CC=clang LD=ld.lld READELF=llvm-readelf
+      - name: Package full recovered folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/DEVIL-OS"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/DEVIL-OS"
+          cp -a vendor "$RUNNER_TEMP/DEVIL-OS/"
+          rm -rf "$RUNNER_TEMP/DEVIL-OS/vendor/limine-protocol/.git"
+          mkdir -p "$RUNNER_TEMP/DEVIL-OS/build"
+          cp build/DEVIL.ELF build/DEVIL-OS.iso build/devil-disk.img "$RUNNER_TEMP/DEVIL-OS/build/"
+          cd "$RUNNER_TEMP"
+          tar -czf DEVIL-OS-complete-build.tar.gz DEVIL-OS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEVIL-OS-complete-build
+          path: ${{ runner.temp }}/DEVIL-OS-complete-build.tar.gz
+          retention-days: 14
+          if-no-files-found: error
