@@ -29,6 +29,8 @@ int acpi_pcc_responder_arm(acpi_pcc *);
 int acpi_pcc_responder_service(acpi_pcc *,int (*)(void *,uint32_t,uint64_t,size_t),void *);
 /* Type 5: issue the table-defined fixed hardware command. No CPPC opcode. */
 int acpi_pcc_hw_command(acpi_pcc *);
+/* Test/production caller checks every physical register before use. */
+int acpi_pcc_regions_allowed(const acpi_pcc *,int (*)(void *,uint64_t,unsigned),void *);
 int acpi_pcc_payload_read(acpi_pcc *,uint64_t,unsigned,uint64_t *);
 int acpi_pcc_payload_write(acpi_pcc *,uint64_t,unsigned,uint64_t);
 #endif
