@@ -37,6 +37,8 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 "$tmp/ar9285-test"
 echo "AR9285 revision and EEPROM fixture tests passed."
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-dma-test.c kernel/ar9285_dma.c -o "$tmp/ar9285-dma-test"
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-reset-test.c kernel/ar9285_reset.c -o "$tmp/ar9285-reset-test"
+"$tmp/ar9285-reset-test"
 "$tmp/ar9285-dma-test"
 echo "AR9285 channel math and descriptor fixture tests passed."
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-sae-test.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_aes.c kernel/wifi_crypto.c -o "$tmp/sae-test"

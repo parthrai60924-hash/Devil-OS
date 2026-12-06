@@ -1,8 +1,9 @@
 /* Experimental AR9285 PCIe hardware identity diagnostic.
- * Limited wake diagnostic only; no DMA enablement, reset, RF calibration, TX or RX.
+ * Limited wake diagnostic only; no DMA enablement, RF calibration, TX or RX.
  * Only inspect firmware-enabled controllers with bus mastering off.
  * References: ath9k PCI EEPROM transaction and AR9002 register definitions. */
 #include "ar9285.h"
+#include "ar9285_reset.h"
 #include "pci.h"
 #include "mmio.h"
 #include "timer.h"
@@ -69,4 +70,43 @@ int ar9285_probe(void){
         good=1;status="AR9285 EEPROM VALIDATED - RADIO TX/RX NOT READY";break;
     }
     serial_print("WIFI: ");serial_print(status);serial_print("\r\n");return good;
+}
+
+static uint32_t reset_read(void *ctx,unsigned reg){return ((volatile uint32_t *)ctx)[reg/4];}
+static void reset_write(void *ctx,unsigned reg,uint32_t value){((volatile uint32_t *)ctx)[reg/4]=value;}
+/* 100 Hz timer: wait two ticks for any sub-10ms hardware settling delay.
+ * Bounded spin fails closed if interrupts or the timer are unavailable. */
+static int reset_delay(void *ctx,unsigned us){
+    (void)ctx;
+    uint64_t start=timer_monotonic_ticks();
+    uint64_t ticks=(uint64_t)us/10000+2;
+    for(unsigned i=0;i<20000000;i++){
+        if(timer_monotonic_ticks()-start>=ticks)return 1;
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+int ar9285_reset(unsigned mode){
+    if(mode<1||mode>3)return 0;
+    for(unsigned i=0;i<pci_device_count();i++){
+        const pci_device_t *d=pci_device_get(i);
+        if(!d||d->vendor_id!=0x168c||d->device_id!=0x002b||d->class_code!=2||d->subclass!=0x80)continue;
+        uint16_t cmd=pci_read_command(d);
+        if(!(cmd&2)||(cmd&4))break;
+        uint64_t bar=pci_mmio_bar0(d);
+        if(!bar||(bar&4095)||bar>UINT64_MAX-0x8000)break;
+        volatile uint32_t *r=mmio_map_boot_window(bar,0x8000);
+        unsigned revision;
+        if(!r||!ar9285_revision(r[0x4020/4],&revision))break;
+        /* Reject active TX/RX and host interface timeouts; no recovery of
+         * an already active device is attempted by this entry point. */
+        uint32_t tx=r[0x0840/4],cr=r[0x0008/4];
+        if(tx!=0||cr==UINT32_MAX||(cr&4))break;
+        good=0;
+        ar9285_reset_io io={(void *)r,reset_read,reset_write,reset_delay};
+        int ok=ar9285_reset_sequence(&io,mode);
+        status=ok?"AR9285 RESET COMPLETE - RF/DMA NOT READY":"AR9285 RESET FAILED";
+        return ok;
+    }
+    status="AR9285 RESET PRECONDITIONS FAILED";return 0;
 }
