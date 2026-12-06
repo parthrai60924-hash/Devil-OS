@@ -3,9 +3,9 @@
 #include <stdint.h>
 #include <stddef.h>
 /* Bounded scoped namespace interpreter. Restricted byte-oriented region access through explicit caller policy. */
-enum { AML_MAX_OBJECTS=64, AML_MAX_PACKAGE=24, AML_MAX_DEPTH=8, AML_MAX_STRING=64 };
+enum { AML_MAX_OBJECTS=64, AML_MAX_PACKAGE=24, AML_MAX_DEPTH=8, AML_MAX_STRING=64, AML_MAX_BUFFER=256 };
 /* Register ResourceTemplate values use reg_mask and metadata bytes; item stores address. */
-typedef struct { unsigned count,is_package,reg_mask,is_string,string_length; uint64_t item[AML_MAX_PACKAGE]; uint32_t reg_meta[AML_MAX_PACKAGE]; char string[AML_MAX_STRING]; } aml_value;
+typedef struct { unsigned count,is_package,reg_mask,is_string,string_length,is_buffer,buffer_length; uint64_t item[AML_MAX_PACKAGE]; uint32_t reg_meta[AML_MAX_PACKAGE]; char string[AML_MAX_STRING]; uint8_t buffer[AML_MAX_BUFFER]; } aml_value;
 typedef struct { unsigned depth;uint32_t seg[AML_MAX_DEPTH]; } aml_path;
 typedef struct { aml_path path; uint8_t method,argc; aml_value value; const uint8_t *body; size_t length;
     uint64_t address;unsigned space,region,bit_offset,bit_length,processor,processor_id;
