@@ -83,3 +83,19 @@ size_t wifi_ccmp_mgmt_seal(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,
     uint8_t aad[22],nonce[13];material(out,pn,aad,nonce);aad[0]=out[0];nonce[0]=0x10;
     return wifi_ccm_encrypt(s->key,nonce,aad,22,in+24,4,out+32,out+36)?44:0;
 }
+
+/* QoS TX shares the monotonically increasing PN with all other TX frames. */
+size_t wifi_ccmp_seal_qos(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
+    if(!s||!s->valid||!in||!out||in==out||n<34||n>1534||cap<n+16||
+       s->tx_pn>=PN_MAX||in[0]!=0x88||(in[1]&3)==0||(in[1]&3)==3||
+       (in[1]&0xc4)||(in[22]&15)||(in[24]&0xf0)||in[25])return 0;
+    unsigned tid=in[24]&15;
+    uint64_t pn=++s->tx_pn;
+    cp(out,in,26);out[1]|=0x40;
+    out[26]=pn;out[27]=pn>>8;out[28]=0;out[29]=0x20|(s->index<<6);
+    for(unsigned i=0;i<4;i++)out[30+i]=pn>>(16+8*i);
+    uint8_t aad[24],nonce[13];material(out,pn,aad,nonce);
+    aad[22]=(uint8_t)tid;aad[23]=0;nonce[0]=(uint8_t)tid;
+    if(!wifi_ccm_encrypt(s->key,nonce,aad,24,in+26,n-26,out+34,out+n+8))return 0;
+    return n+16;
+}

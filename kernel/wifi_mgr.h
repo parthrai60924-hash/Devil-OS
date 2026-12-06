@@ -60,4 +60,6 @@ size_t wifi_mgr_recv(wifi_mgr *,uint8_t *eth,size_t cap);
 unsigned wifi_mgr_state(const wifi_mgr *);
 unsigned wifi_mgr_reason(const wifi_mgr *);
 void wifi_mgr_stop(wifi_mgr *);
+/* Explicit QoS data TX, after peer QoS capability is established by caller. */
+int wifi_mgr_send_qos(wifi_mgr *,const uint8_t *,size_t,unsigned tid);
 #endif

@@ -38,5 +38,25 @@ int main(void){
     /* Group-addressed QoS uses the group key (index 1 here, key id bits set). */
     e=wifi_link_rx(&l,qos_bcast_tid0_pn40,sizeof qos_bcast_tid0_pn40,eth,sizeof eth);
     assert(e==14+9&&eth[0]==255&&!memcmp(eth+14,"broadcast",9));
+    /* Reproduce independent receive vector exactly using TX. */
+    wifi_ccmp tx={0};uint8_t sealed[128],decoded[128];
+    assert(wifi_ccmp_install(&tx,key,0,0));tx.tx_pn=0x1233;
+    wifi_ccmp fresh={0};assert(wifi_ccmp_install(&fresh,key,0,0));
+    assert(wifi_ccmp_open_qos(&fresh,qos_tid5_pn1234,n,decoded,sizeof decoded)==n-16);
+    assert(wifi_ccmp_seal_qos(&tx,decoded,n-16,sealed,sizeof sealed)==n);
+    assert(!memcmp(sealed,qos_tid5_pn1234,n));
+    assert(!wifi_ccmp_seal_qos(&tx,decoded,n-16,sealed,n-1));
+    decoded[24]|=0x80;assert(!wifi_ccmp_seal_qos(&tx,decoded,n-16,sealed,sizeof sealed));decoded[24]&=0x7f;
+    decoded[22]|=1;assert(!wifi_ccmp_seal_qos(&tx,decoded,n-16,sealed,sizeof sealed));decoded[22]&=0xf0;
+    assert(tx.tx_pn==0x1234);
+    /* Ethernet-to-QoS transmit path, then decrypt with a peer key. */
+    memcpy(eth+6,sta,6);memcpy(eth,bssid,6);eth[12]=8;eth[13]=0;
+    assert(!wifi_link_tx_qos(&l,eth,e,8,sealed,sizeof sealed));
+    size_t q=wifi_link_tx_qos(&l,eth,e,5,sealed,sizeof sealed);
+    assert(q==e+36&&sealed[0]==0x88&&sealed[24]==5);
+    wifi_ccmp peer={0};assert(wifi_ccmp_install(&peer,key,0,0));
+    assert(wifi_ccmp_open_qos(&peer,sealed,q,decoded,sizeof decoded)==q-16);
+    assert(!memcmp(decoded+4,bssid,6)&&!memcmp(decoded+10,sta,6));
+    assert(!memcmp(decoded+32,eth+12,e-12));
     wifi_link_clear(&l);return 0;
 }

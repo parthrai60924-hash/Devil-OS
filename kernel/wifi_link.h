@@ -10,4 +10,6 @@ int wifi_link_activate(wifi_link *,const wifi_wpa2 *,uint64_t group_rsc,int m4_s
 void wifi_link_clear(wifi_link *);
 size_t wifi_link_tx(wifi_link *,const uint8_t *,size_t,uint8_t *,size_t);
 size_t wifi_link_rx(wifi_link *,const uint8_t *,size_t,uint8_t *,size_t);
+/* Explicit QoS TX; caller must ensure peer QoS negotiation. TID 0..7. */
+size_t wifi_link_tx_qos(wifi_link *,const uint8_t *,size_t,unsigned,uint8_t *,size_t);
 #endif

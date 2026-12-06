@@ -33,3 +33,15 @@ size_t wifi_link_rx(wifi_link *l,const uint8_t *in,size_t n,uint8_t *eth,size_t 
     if(len<32||!eq(p+24,snap,6)||p[30]<6){wifi_secure_zero(p,sizeof p);return 0;}
     cp(eth,p+4,6);cp(eth+6,p+16,6);cp(eth+12,p+30,len-30);wifi_secure_zero(p,sizeof p);return len-18;
 }
+
+/* Explicit QoS path: caller must establish peer QoS capability first. */
+size_t wifi_link_tx_qos(wifi_link *l,const uint8_t *eth,size_t n,unsigned tid,uint8_t *out,size_t cap){
+    if(!l||!l->ready||l->station.state!=WIFI_KEY_WAIT||!eth||!out||
+       n<14||n>1514||cap<n+36||tid>7||eth[12]<6||!eq(eth+6,l->station.mac,6))return 0;
+    uint8_t p[1534];wifi_secure_zero(p,26);p[0]=0x88;p[1]=1;
+    cp(p+4,l->station.ap,6);cp(p+10,l->station.mac,6);cp(p+16,eth,6);
+    unsigned seq=(l->station.seq++&4095)<<4;p[22]=seq;p[23]=seq>>8;p[24]=(uint8_t)tid;
+    cp(p+26,snap,6);cp(p+32,eth+12,n-12);
+    size_t len=wifi_ccmp_seal_qos(&l->pairwise,p,n+20,out,cap);
+    wifi_secure_zero(p,sizeof p);return len;
+}

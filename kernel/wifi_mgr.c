@@ -181,3 +181,11 @@ size_t wifi_mgr_recv(wifi_mgr *m,uint8_t *eth,size_t cap){
     if(!m||!eth||!m->rxq_len||cap<m->rxq_len)return 0;
     size_t n=m->rxq_len;cp(eth,m->rxq,n);wifi_secure_zero(m->rxq,n);m->rxq_len=0;return n;
 }
+
+int wifi_mgr_send_qos(wifi_mgr *m,const uint8_t *eth,size_t n,unsigned tid){
+    if(!m||m->state!=WIFI_MGR_CONNECTED||!link_of(m)->active||!eth||n<14||n>1514||tid>7)return 0;
+    /* Keep EAPOL on the existing non-QoS path. */
+    if(eth[12]==0x88&&eth[13]==0x8e)return 0;
+    size_t fl=wifi_link_tx_qos(&link_of(m)->data,eth,n,tid,m->out,sizeof m->out);
+    return fl&&xmit(m,m->out,fl);
+}
