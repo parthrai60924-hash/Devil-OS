@@ -242,3 +242,19 @@ int acpi_pcc_payload_read(acpi_pcc *c,uint64_t off,unsigned bytes,uint64_t *out)
 int acpi_pcc_payload_write(acpi_pcc *c,uint64_t off,unsigned bytes,uint64_t value){
     return payload(c,off,bytes)&&c->io.write(c->io.ctx,c->base+c->header+off,bytes,value);
 }
+
+int acpi_pcc_regions_allowed(const acpi_pcc *c,int (*allow)(void *,uint64_t,unsigned),void *ctx){
+    if(!c||!c->ready||!allow)return 0;
+    if(c->length&&!allow(ctx,c->base,(unsigned)c->length))return 0;
+    if(c->bytes&&!allow(ctx,c->doorbell,c->bytes))return 0;
+    if(c->type>=3){
+        const acpi_pcc_reg *r[4]={&c->complete,&c->update,&c->error,&c->irq_ack};
+        for(unsigned i=0;i<4;i++){
+            if(i==1&&c->type==5)continue;
+            if(i==2&&c->type==4)continue;
+            if(i==3&&(c->type!=4||c->edge))continue;
+            if(r[i]->bytes&&!allow(ctx,r[i]->address,r[i]->bytes))return 0;
+        }
+    }
+    return 1;
+}
