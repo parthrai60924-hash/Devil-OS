@@ -16,11 +16,53 @@ static int program_station_mac(const ar9285_reset_io *io,const ar9285_info *b){
 }
 /* AR9285 4K EEPROM modal baseband configuration (20 MHz).
  * Layout/register reference: Linux ath9k eeprom.h, eeprom_4k.c,
- * ar9002_phy.h. Analog bias and synthesizer setup remain platform-owned.
+ * ar9002_phy.h. Includes modal analog bias and fractional synthesizer.
  * Apply only after the platform's initial PHY register table. */
 static uint32_t modal_le32(const uint8_t *p){
     return (uint32_t)p[0]|((uint32_t)p[1]<<8)|
         ((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+/* AR9285 2.4 GHz fractional synthesizer and 4K modal analog bias.
+ * Register definitions: ath9k reg.h, ar9002_phy.h. The platform must
+ * establish the initial PHY table and analog bus access first. */
+static int program_rf(const ar9285_reset_io *io,const uint8_t *m,unsigned ch){
+    if(ch<1||ch>13)return 0;
+    unsigned ob[5],d1[5],d2[5],v=m[37];
+    ob[0]=m[25]&15;d1[0]=m[26]&15;d2[0]=v?m[36]&15:d1[0];
+    for(unsigned i=1;i<5;i++){
+        ob[i]=v?m[25]>>4:ob[0];
+        d1[i]=v?m[26]>>4:d1[0];
+        d2[i]=v?m[36]>>4:d2[0];
+    }
+    if(v>=2){
+        ob[2]=m[38]&15;ob[3]=m[38]>>4;ob[4]=m[39]&15;
+        d1[2]=m[40]&15;d1[3]=m[40]>>4;d1[4]=m[41]&15;
+        d2[2]=m[42]&15;d2[3]=m[42]>>4;d2[4]=m[43]&15;
+    }
+    uint32_t a=0,b=0;
+    for(unsigned i=0;i<5;i++){
+        if(ob[i]>7||d1[i]>7||d2[i]>7)return 0;
+        a|=(uint32_t)ob[i]<<(21-3*i);
+        b|=(uint32_t)d2[i]<<(23-3*i);
+    }
+    for(unsigned i=0;i<3;i++)a|=(uint32_t)d1[i]<<(6-3*i);
+    b|=(uint32_t)d1[3]<<29;b|=(uint32_t)d1[4]<<26;
+    uint32_t r3=io->read(io->ctx,0x7828),r4=io->read(io->ctx,0x782c);
+    uint32_t synth=io->read(io->ctx,0x9874),cck=io->read(io->ctx,0xa204);
+    if(r3==UINT32_MAX||r4==UINT32_MAX||synth==UINT32_MAX||cck==UINT32_MAX)return 0;
+    r3=(r3&~0x00ffffffu)|a;r4=(r4&~0xfffff800u)|b;
+    io->write(io->ctx,0x7828,r3);
+    if(!io->delay(io->ctx,100)||io->read(io->ctx,0x7828)!=r3)return 0;
+    io->write(io->ctx,0x782c,r4);
+    if(!io->delay(io->ctx,100)||io->read(io->ctx,0x782c)!=r4)return 0;
+    /* 40 MHz reference, 30 MHz effective reference, 17 fractional bits. */
+    unsigned mhz=2407+5*ch;
+    synth=(synth&0xc0000000u)|0x30000000u|((mhz<<17)/30u);
+    cck&=~0x10u;
+    io->write(io->ctx,0xa204,cck);
+    io->write(io->ctx,0x9874,synth);
+    return io->delay(io->ctx,1000)&&io->read(io->ctx,0xa204)==cck&&
+        io->read(io->ctx,0x9874)==synth;
 }
 static int program_board_baseband(const ar9285_init_config *c,const ar9285_info *b){
     const ar9285_reset_io *io=&c->transport->engine->io;
@@ -70,7 +112,7 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
         io->write(io->ctx,settings[i].reg,values[i]);
         if(io->read(io->ctx,settings[i].reg)!=values[i])return 0;
     }
-    return 1;
+    return program_rf(io,m,c->transport->channel);
 }
 /* Serialized, explicit initialization entry point. Never start DMA before
  * authenticated policy, board setup, calibration and RF verification. */
