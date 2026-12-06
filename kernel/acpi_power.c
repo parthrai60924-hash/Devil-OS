@@ -2,6 +2,7 @@
 #include "timer.h"
 #include "aml.h"
 #include "acpi_sleep.h"
+#include "cpu_power.h"
 static uint16_t pm1a,pm1b,reset_port;
 static uint8_t reset_value;
 static unsigned sleep_a,sleep_b;
@@ -77,9 +78,18 @@ static void pm_relax(void *ctx){(void)ctx;__asm__ volatile("pause");}
 int acpi_power_s1_enter(void){
     if(!acpi_power_s1_available())return 0;
     const acpi_pm_io io={0,pm_read,pm_write,pm_relax};
-    return acpi_s1_cycle(&io,&s1_config,1000000u);
+    cpu_power_saved_policy saved;
+    int have=cpu_power_policy_save(&saved);
+    int ok=acpi_s1_cycle(&io,&s1_config,1000000u);
+    if(have&&!cpu_power_policy_restore(&saved))return 0;
+    return ok;
 }
 int acpi_power_sleep(unsigned state,const acpi_sleep_ops *ops){
     unsigned a,b;if(!acpi_power_sleep_type(state,&a,&b))return ACPI_SLEEP_UNSUPPORTED;
-    return acpi_sleep_transition(ops,state,a,b);
+    cpu_power_saved_policy saved;
+    int have=cpu_power_policy_save(&saved);
+    int result=acpi_sleep_transition(ops,state,a,b);
+    if(result==ACPI_SLEEP_RESUMED&&have&&!cpu_power_policy_restore(&saved))
+        return ACPI_SLEEP_FAILED;
+    return result;
 }
