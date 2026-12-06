@@ -15,6 +15,8 @@ static void fail(wifi_mgr *m,unsigned reason){
     wifi_secure_zero(m->eth,sizeof m->eth);
     wifi_secure_zero(m->body,sizeof m->body);
     wifi_secure_zero(m->rxq,sizeof m->rxq);
+    wifi_secure_zero(m->aggregate,sizeof m->aggregate);
+    m->aggregate_len=0;m->aggregate_count=m->aggregate_next=0;
     m->rxq_len=0;m->m4_pending=0;m->deadline=m->sa_start=m->sa_next=m->rekey_deadline=0;
     m->state=WIFI_MGR_FAILED;m->reason=reason;
 }
@@ -115,6 +117,12 @@ static void connected_rx(wifi_mgr *m,const uint8_t *in,size_t n,uint64_t now){
         int r=wifi_sa_query_receive(l,&m->sa,in,n,m->out,sizeof m->out);
         if(r==2)xmit(m,m->out,44);
     }else if(in[0]==8||in[0]==0x88){
+        if(in[0]==0x88&&n>=26&&(in[24]&0x80)){
+            unsigned count=0;
+            size_t len=wifi_amsdu_decrypt(&l->data,wifi_wpa3_station_spp(&m->sta),3839,in,n,m->aggregate,sizeof m->aggregate,&count);
+            if(len){m->aggregate_len=len;m->aggregate_count=count;m->aggregate_next=0;}
+            return; /* Never reinterpret failed aggregate as ordinary QoS. */
+        }
         size_t e=wifi_link_rx_timed(&l->data,in,n,now,m->eth,sizeof m->eth);
         if(e>=14){
             if(m->eth[12]==0x88&&m->eth[13]==0x8e){if(e>14)eapol(m,e,now);}
@@ -161,7 +169,7 @@ static void timers(wifi_mgr *m,uint64_t now){
 void wifi_mgr_poll(wifi_mgr *m,uint64_t now){
     if(!m||m->state==WIFI_MGR_IDLE||m->state==WIFI_MGR_FAILED)return;
     /* Stop pulling while a data frame waits, so nothing is dropped here. */
-    for(unsigned i=0;i<32&&!m->rxq_len;i++){
+    for(unsigned i=0;i<32&&!m->rxq_len&&!m->aggregate_len;i++){
         size_t n=m->t.rx(m->t.ctx,m->raw,sizeof m->raw);
         if(!n||n>sizeof m->raw)break;
         if(m->state==WIFI_MGR_CONNECTED)connected_rx(m,m->raw,n,now);
@@ -177,7 +185,6 @@ void wifi_mgr_poll(wifi_mgr *m,uint64_t now){
 static int fragment_send(void *ctx,const uint8_t *p,size_t n){return xmit(ctx,p,n);}
 int wifi_mgr_send(wifi_mgr *m,const uint8_t *eth,size_t n){
     if(!m||m->state!=WIFI_MGR_CONNECTED||!link_of(m)->active||!eth||n<14||n>1514)return 0;
-    /* Keep EAPOL and small packets on the existing single-frame path. */
     if(n>1020&&!(eth[12]==0x88&&eth[13]==0x8e))
         return wifi_link_tx_fragments(&link_of(m)->data,eth,n,1024,fragment_send,m);
     size_t fl=wifi_link_tx(&link_of(m)->data,eth,n,m->out,sizeof m->out);
@@ -185,7 +192,14 @@ int wifi_mgr_send(wifi_mgr *m,const uint8_t *eth,size_t n){
 }
 
 size_t wifi_mgr_recv(wifi_mgr *m,uint8_t *eth,size_t cap){
-    if(!m||!eth||!m->rxq_len||cap<m->rxq_len)return 0;
+    if(!m||!eth||m->state!=WIFI_MGR_CONNECTED)return 0;
+    if(m->aggregate_len){
+        size_t n=wifi_amsdu_unpack(m->aggregate,m->aggregate_len,m->aggregate_next,eth,cap);
+        if(!n)return 0;
+        if(++m->aggregate_next==m->aggregate_count){wifi_secure_zero(m->aggregate,sizeof m->aggregate);m->aggregate_len=0;m->aggregate_count=m->aggregate_next=0;}
+        return n;
+    }
+    if(!m->rxq_len||cap<m->rxq_len)return 0;
     size_t n=m->rxq_len;cp(eth,m->rxq,n);wifi_secure_zero(m->rxq,n);m->rxq_len=0;return n;
 }
 
@@ -195,4 +209,30 @@ int wifi_mgr_send_qos(wifi_mgr *m,const uint8_t *eth,size_t n,unsigned tid){
     if(eth[12]==0x88&&eth[13]==0x8e)return 0;
     size_t fl=wifi_link_tx_qos(&link_of(m)->data,eth,n,tid,m->out,sizeof m->out);
     return fl&&xmit(m,m->out,fl);
+}
+
+unsigned wifi_mgr_send_batch(wifi_mgr *m,const wifi_amsdu_frame *f,unsigned count,unsigned tid){
+    if(!m||m->state!=WIFI_MGR_CONNECTED||!link_of(m)->active||!f||!count||count>16||tid>7)return 0;
+    unsigned done=0,spp=wifi_wpa3_station_spp(&m->sta);
+    while(done<count){
+        unsigned k=0;size_t total=0;
+        if(spp)for(;done+k<count;k++){
+            const wifi_amsdu_frame *a=&f[done+k];
+            if(!a->frame||a->len<14||a->len>1514||a->frame[12]<6||!eq(a->frame+6,link_of(m)->data.station.mac,6)||(a->frame[12]==0x88&&a->frame[13]==0x8e))break;
+            size_t next=((total+3)&~(size_t)3)+a->len+8;
+            if(next>3839)break;
+            total=next;
+        }
+        if(k>=2){
+            size_t n=wifi_amsdu_encrypt(&link_of(m)->data,spp,3839,tid,f+done,k,m->out,sizeof m->out);
+            if(!n||!xmit(m,m->out,n))break;
+            done+=k;
+        }else{
+            const wifi_amsdu_frame *a=&f[done];
+            if(!a->frame||a->len<14||a->len>1514||(a->frame[12]==0x88&&a->frame[13]==0x8e))break;
+            if(!(spp?wifi_mgr_send_qos(m,a->frame,a->len,tid):wifi_mgr_send(m,a->frame,a->len)))break;
+            done++;
+        }
+    }
+    return done;
 }

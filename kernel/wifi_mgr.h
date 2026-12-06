@@ -4,6 +4,7 @@
 #include "wifi_wpa3_rekey.h"
 #include "wifi_wpa3_pairwise.h"
 #include "wifi_sa_query.h"
+#include "wifi_amsdu_crypto.h"
 
 /* Timer-driven WPA3 connection manager for one BSS.
  *
@@ -46,7 +47,10 @@ typedef struct {
     unsigned state,reason,tries,m4_pending;
     uint64_t deadline,sa_start,sa_next,rekey_deadline;
     size_t last_len,rxq_len;
-    uint8_t last[800],raw[1600],out[1600],eth[1600],body[1700],rxq[1536];
+    uint8_t last[800],raw[3881],out[3881],eth[1600],body[1700],rxq[1536];
+    uint8_t aggregate[3839];
+    size_t aggregate_len;
+    unsigned aggregate_count,aggregate_next;
 } wifi_mgr;
 
 /* Begin connecting. beacon is a captured beacon or probe response of the
@@ -63,4 +67,6 @@ unsigned wifi_mgr_reason(const wifi_mgr *);
 void wifi_mgr_stop(wifi_mgr *);
 /* Explicit QoS data TX, after peer QoS capability is established by caller. */
 int wifi_mgr_send_qos(wifi_mgr *,const uint8_t *,size_t,unsigned tid);
+/* Batch TX: returns number of frames accepted; non-SPP peers use individual frames. */
+unsigned wifi_mgr_send_batch(wifi_mgr *,const wifi_amsdu_frame *,unsigned count,unsigned tid);
 #endif

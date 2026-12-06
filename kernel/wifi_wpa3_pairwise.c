@@ -28,7 +28,7 @@ size_t wifi_wpa3_pairwise_rx(wifi_wpa3_link *l,const uint8_t *p,size_t n,uint8_t
     if(replay<=l->rekey_replay)return 0;
     if(!w->state){
         if(flags!=0x0088||cap<127||(n!=99&&n!=121))return 0;
-        wifi_wpa3_clear(w);cp(w->pmk,l->pmk,32);cp(w->pmkid,l->pmkid,16);
+        wifi_wpa3_clear(w);w->ap_spp=l->ap_spp;w->local_spp=l->local_spp;cp(w->pmk,l->pmk,32);cp(w->pmkid,l->pmkid,16);
         cp(w->sta,l->data.station.mac,6);cp(w->ap,l->data.station.ap,6);
         if(!random_bytes(w->snonce,32)||eq(w->snonce,l->previous_snonce,32)||eq(w->snonce,p+17,32)){
             wifi_wpa3_clear(w);return 0;
