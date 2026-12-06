@@ -1255,3 +1255,25 @@ int scheduler_execute(const char *command)
 
     return 0;
 }
+
+/* Only invoked by the explicit MP smoke-test boot. Keep normal application
+ * state unchanged after successful execution, and never free a live task. */
+int scheduler_background_selftest(void){
+    if(!background.submit||!background.collect||demo_remote||demo_state!=0)return 0;
+    if(!scheduler_execute("APPLOAD DEMO")||!scheduler_execute("APPRUN DEMO")||!demo_remote)return 0;
+    uint64_t start=timer_monotonic_ticks();
+    for(unsigned i=0;i<50000000;i++){
+        scheduler_background_poll();
+        if(!demo_remote)break;
+        if(timer_monotonic_ticks()-start>=500)break;
+        __asm__ volatile("pause");
+    }
+    if(demo_remote){
+        __atomic_store_n(&demo_cancel,1,__ATOMIC_RELEASE);
+        return 0;
+    }
+    if(demo_state!=3||__atomic_load_n(&demo_progress,__ATOMIC_RELAXED)!=1000000ULL)return 0;
+    demo_state=0;
+    __atomic_store_n(&demo_progress,0,__ATOMIC_RELAXED);
+    return 1;
+}
