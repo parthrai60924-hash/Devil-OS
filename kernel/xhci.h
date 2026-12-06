@@ -13,4 +13,8 @@ int xhci_device_info(unsigned slot,unsigned *speed,unsigned *root_port,unsigned 
 int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,unsigned value,unsigned index,void *data,unsigned length,unsigned *actual);
 int xhci_bulk_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
 
+int xhci_interrupt_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
+/* Single packet per service interval, no streams or continuous scheduling. */
+int xhci_isochronous_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
+
 #endif

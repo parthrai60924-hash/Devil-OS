@@ -4,7 +4,7 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 
 | Driver | Implemented and verified scope | Remaining |
 |---|---|---|
-| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | New experimental multi-slot, hub and SuperSpeed code; VM/physical verification, hotplug, arbitrary HID and other transfer types pending |
+| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | Experimental multi-slot/hub hotplug, bounded periodic transfers and STALL recovery added; new QEMU/physical verification and full USB class support pending |
 | EHCI | QEMU high-speed device descriptor and BOT bulk read verified in strict run 47611732887 | Periodic and split transfers, hubs, companion controllers, general USB stack |
 | AHCI / NVMe | QEMU sector read, marked disposable image write/flush/readback; new opt-in writable DVFS on marked 64 MiB media awaiting persistence test | General writable DVFS on arbitrary disks, persistent controller ownership, broader devices |
 | RTL8139 / VirtIO net | QEMU DHCP | Wider hardware and modern VirtIO transport |
@@ -78,3 +78,6 @@ xHCI update: experimental per-slot state, boot-time root/hub enumeration, SuperS
 ACPI follow-up: ABI-preserved x86-64 continuation capture/restore and dependency-ordered device suspend/resume registry, tested in host process with failure rollback; privileged GDTR/IDTR capture and guarded restore compile only. Additional AML integer and logical instructions implemented (Divide, Mod, Not, logical AND/OR/NOT, Increment/Decrement). Full AML, concrete device driver hooks, complete architectural CPU context, S3 runtime activation and physical sleep/wake remain pending. No automatic suspend.
 
 GPU3D: added native VirGL render target clear and fenced transfer-from-host pixel readback test (two distinct colors), DMA backing commands, new opt-in boot entry and strict QEMU GL smoke script. Ordinary CI mock encoding tests expanded. Actual renderer result is not verified until the opt-in test passes. Host may use software GL. Shader/geometry pipeline, OpenGL/Vulkan APIs and physical GPU drivers remain unfinished.
+
+
+xHCI follow-up: root/hub hotplug polling, Disable Slot before DMA release, endpoint STALL reset and dequeue recovery, separate input-source state, bounded interrupt and single-packet isochronous transfers, and SuperSpeed BOT read-only INQUIRY smoke. Local host tests passed. Earlier run 47626554413 passed the build and keyboard/mouse regressions; expanded QEMU cases await verification. No claim of complete USB or physical compatibility.

@@ -77,12 +77,13 @@ typedef struct { volatile uint32_t *p; uint64_t phys; unsigned next,cycle; } trb
 typedef struct { uint32_t a,b,c,d; } xevent;
 typedef struct {
     trb_ring ring;
-    unsigned packet, protocol, interface, report_size, live, first;
+    unsigned packet, protocol, interface, report_size, live, first, kind, payload, stalled;
     uint64_t phys,pending;
     volatile uint8_t *buf;
 } endpoint;
 typedef struct {
     unsigned slot,root,speed,route,depth,parent,parent_port,hub,hub_ports,active,failed;
+    uint16_t hub_seen;
     uint64_t input_phys,output_phys,control_phys;
     volatile uint32_t *input,*output;
     volatile uint8_t *buffer;
@@ -93,6 +94,8 @@ static trb_ring commands;
 static volatile uint32_t *events,*erdp_base,*doorbells,*dcbaa;
 static uint64_t event_phys;
 static unsigned event_next,event_cycle,context_words,slot_limit,host_failed;
+static uint8_t root_seen[256];
+static uint64_t topology_tick;
 static void fence(void){__asm__ volatile("mfence":::"memory");}
 static void clear_words(volatile uint32_t *p,unsigned n){for(unsigned i=0;i<n;i++)p[i]=0;}
 static int alloc_dma(uint64_t *phys,volatile uint32_t **virt){
@@ -138,10 +141,10 @@ static void dispatch(const xevent *e){
     usb_slot *d=&devices[s];endpoint *p=&d->ep[id];
     if(!d->active||!p->live||event_pointer(e)!=p->pending)return;
     unsigned code=e->c>>24,remain=e->c&0xffffffu;
-    if((code!=1&&code!=13)||remain>p->report_size){p->live=0;usb_desktop_disconnect();return;}
+    if((code!=1&&code!=13)||remain>p->report_size){p->live=0;p->stalled=code==6;usb_desktop_disconnect_source(s*32+id);return;}
     unsigned n=p->report_size-remain;uint8_t bytes[1024];
     for(unsigned j=0;j<n;j++)bytes[j]=p->buf[j];
-    int valid=p->protocol==1?usb_desktop_keyboard_report(bytes,n):usb_desktop_mouse_report(bytes,n);
+    int valid=p->protocol==1?usb_desktop_keyboard_report_source(s*32+id,bytes,n):usb_desktop_mouse_report_source(s*32+id,bytes,n);
     if(valid&&!(p->first&1)){p->first|=1;serial_print("USB: xHCI boot HID report received.\r\n");}
     if(valid&&p->protocol==1&&!(p->first&2)){
         unsigned pressed=0;for(unsigned j=2;j<n;j++)pressed|=bytes[j];
@@ -173,7 +176,7 @@ static int command(unsigned type,uint64_t parameter,unsigned slot,xevent *e){
 }
 static void make_ep(volatile uint32_t *c,trb_ring *r,unsigned type,unsigned packet,unsigned interval,unsigned burst,unsigned payload){
     c[0]=(interval<<16)|((payload>>16)<<24);
-    c[1]=(3u<<1)|(type<<3)|(burst<<8)|(packet<<16);
+    c[1]=((type==1||type==5)?0:3u<<1)|(type<<3)|(burst<<8)|(packet<<16);
     c[2]=(uint32_t)r->phys|1;c[3]=r->phys>>32;
     c[4]=(type==4?8u:packet)|((payload&65535u)<<16);
 }
@@ -216,16 +219,72 @@ static unsigned reset_port(unsigned p){
     if(!wait_bits(reg,(1u<<4)|(1u<<1),1u<<1))return 0;
     ps=(*reg>>10)&15;return ps>=1&&ps<=4?ps:0;
 }
-static int hub_status(usb_slot *d,unsigned port,unsigned *state){
+static void release_slot(unsigned slot){
+    usb_slot *d=&devices[slot];
+    if(!d->slot)return;
+    d->active=0;d->failed=1;
+    for(unsigned i=1;i<=slot_limit;i++)
+        if(devices[i].slot&&devices[i].parent==slot){release_slot(i);if(devices[i].slot)return;}
+    xevent e;
+    if(host_failed||!command(10,0,slot,&e))return;
+    for(unsigned i=0;i<RING_SIZE&&take_event(&e);i++)dispatch(&e);
+    write_address(dcbaa,slot*8,0);fence();
+    for(unsigned i=1;i<=MAX_ENDPOINTS;i++){
+        endpoint *p=&d->ep[i];
+        if(p->protocol)usb_desktop_disconnect_source(slot*32+i);
+        if(p->ring.phys)pmm_free_page(p->ring.phys);
+        if(p->phys)pmm_free_page(p->phys);
+    }
+    if(d->input_phys)pmm_free_page(d->input_phys);
+    if(d->output_phys)pmm_free_page(d->output_phys);
+    if(d->control_phys)pmm_free_page(d->control_phys);
+    /* Byte clear avoids compiler-generated freestanding memset. */
+    volatile uint8_t *raw=(volatile uint8_t *)d;
+    for(unsigned i=0;i<sizeof(*d);i++)raw[i]=0;
+    serial_print("USB: xHCI slot released.\r\n");
+}
+static int child_slot(unsigned root,unsigned parent,unsigned port){
+    for(unsigned i=1;i<=slot_limit;i++)
+        if(devices[i].slot&&devices[i].root==root&&devices[i].parent==parent&&
+           devices[i].parent_port==port)return (int)i;
+    return 0;
+}
+static int hub_status(usb_slot *d,unsigned port,unsigned *state,unsigned *change){
     unsigned n;
     if(!control(d,0xa3,0,0,port,4,&n)||n!=4)return 0;
-    *state=d->buffer[0]|(unsigned)d->buffer[1]<<8;return 1;
+    *state=d->buffer[0]|(unsigned)d->buffer[1]<<8;
+    if(change)*change=d->buffer[2]|(unsigned)d->buffer[3]<<8;
+    return 1;
 }
 static void delay_ticks(unsigned ticks){
     uint64_t start=timer_get_ticks();
     for(unsigned i=0;i<10000000&&timer_get_ticks()-start<ticks;i++)__asm__ volatile("pause");
 }
 static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,unsigned parent,unsigned port);
+static int probe_bot(usb_slot *d,unsigned out,unsigned in);
+static int scan_hub_ports(usb_slot *d){
+    for(unsigned p=1;p<=d->hub_ports&&!host_failed;p++){
+        unsigned s=0,change=0;
+        if(!hub_status(d,p,&s,&change))return 0;
+        int old=child_slot(d->root,d->slot,p);
+        if(old&&(!(s&1)||(change&1)||!(s&2)))release_slot((unsigned)old);
+        if(!(s&1)||(change&1))d->hub_seen&=~(1u<<p);
+        if(change&1)if(!control(d,0x23,1,16,p,0,0))return 0;
+        if(!(s&1)||(d->hub_seen&(1u<<p))||child_slot(d->root,d->slot,p))continue;
+        d->hub_seen|=1u<<p;
+        if(!control(d,0x23,3,4,p,0,0))return 0;
+        for(unsigned tries=0;tries<20;tries++){
+            delay_ticks(2);
+            if(!hub_status(d,p,&s,&change))return 0;
+            if((s&3)==3&&!(s&16))break;
+        }
+        if((s&3)!=3||(s&16))continue;
+        if(change&16)if(!control(d,0x23,1,20,p,0,0))return 0;
+        unsigned speed=d->speed==4?4:(s&(1u<<9))?2:(s&(1u<<10))?3:1;
+        enumerate(d->root,speed,d->route|(p<<(4*d->depth)),d->depth+1,d->slot,p);
+    }
+    return 1;
+}
 static int scan_hub(usb_slot *d){
     unsigned n,ss=d->speed==4;
     if(!control(d,0xa0,6,ss?0x2a00:0x2900,0,12,&n)||n<7)return 0;
@@ -239,26 +298,12 @@ static int scan_hub(usb_slot *d){
     if(ss&&!control(d,0x20,12,d->depth,0,0,0))return 0;
     for(unsigned p=1;p<=count;p++)if(!control(d,0x23,3,8,p,0,0))return 0;
     delay_ticks(power/5+2);
-    for(unsigned p=1;p<=count&&!host_failed;p++){
-        unsigned s=0;
-        if(!hub_status(d,p,&s)||!(s&1))continue;
-        if(!control(d,0x23,3,4,p,0,0))return 0;
-        for(unsigned tries=0;tries<20;tries++){
-            delay_ticks(2);
-            if(!hub_status(d,p,&s))return 0;
-            if((s&3)==3&&!(s&16))break;
-        }
-        if((s&3)!=3||(s&16))continue;
-        if(!control(d,0x23,1,20,p,0,0))return 0;
-        unsigned child_speed=ss?4:(s&(1u<<9))?2:(s&(1u<<10))?3:1;
-        enumerate(d->root,child_speed,d->route|(p<<(4*d->depth)),d->depth+1,d->slot,p);
-    }
-    return 1;
+    return scan_hub_ports(d);
 }
 static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,unsigned parent,unsigned port){
     xevent e;if(!command(9,0,0,&e))return 0;
     unsigned slot=e.d>>24;if(!slot||slot>slot_limit)return 0;
-    usb_slot *d=&devices[slot];d->slot=slot;d->root=root;d->speed=speed;d->route=route;d->depth=depth;d->parent=parent;d->parent_port=port;
+    usb_slot *d=&devices[slot];if(d->slot){host_failed=1;return 0;}d->slot=slot;d->root=root;d->speed=speed;d->route=route;d->depth=depth;d->parent=parent;d->parent_port=port;
     volatile uint32_t *buf;
     if(!alloc_dma(&d->output_phys,&d->output)||!alloc_dma(&d->input_phys,&d->input)||
        !alloc_dma(&d->control_phys,&buf)||!new_ring(&d->ep[1].ring))goto fail;
@@ -288,6 +333,7 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
     if(!control(d,0x80,6,0x200,0,total,&got)||got!=total)goto fail;
     volatile uint8_t *cfg=d->buffer;
     unsigned configuration=cfg[5],highest=1,add=1,protocol=0,iface=0,alternate=0;
+    unsigned bot=0,bot_iface=256,bot_in=0,bot_out=0;
     clear_words(d->input,1024);copy_slot(d);
     for(unsigned i=0;i<total;){
         unsigned len=cfg[i];if(total-i<2||len<2||len>total-i)goto fail;
@@ -295,6 +341,8 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         if(type==4){
             if(len<9)goto fail;
             iface=cfg[i+2];alternate=cfg[i+3];protocol=0;
+            bot=!alternate&&cfg[i+5]==8&&cfg[i+6]==6&&cfg[i+7]==0x50;
+            if(bot&&bot_iface==256)bot_iface=iface;
             if(cfg[i+3]==0&&cfg[i+5]==3&&cfg[i+6]==1&&(cfg[i+7]==1||cfg[i+7]==2))protocol=cfg[i+7];
             if(cfg[i+3]==0&&cfg[i+5]==9)is_hub=1;
         }else if(type==5){
@@ -302,10 +350,10 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
             unsigned addr=cfg[i+2],kind=cfg[i+3]&3,number=addr&15,in=addr>>7;
             unsigned id=number*2+in,mp=cfg[i+4]|(unsigned)cfg[i+5]<<8,interval=0,burst=0,payload=0;
             if(!alternate&&number&&!(addr&0x70)&&!(add&(1u<<id))&&mp&&mp<=1024&&
-               ((kind==2&&speed!=2&&mp<=(speed==4?1024u:speed==3?512u:64u))||(kind==3&&in&&protocol&&mp<=(speed==2?8u:speed==1?64u:1024u)))){
-                if(kind==3){
-                    if(!cfg[i+6]||mp<(protocol==1?8u:3u))goto fail;
-                    if(speed>=3){if(cfg[i+6]>16)goto fail;interval=cfg[i+6]-1;}
+               ((kind==2&&speed!=2&&mp<=(speed==4?1024u:speed==3?512u:64u))||(kind==3&&mp<=(speed==2?8u:speed==1?64u:1024u))||(kind==1&&speed!=2&&mp<=(speed==1?1023u:1024u)))){
+                if(kind==3||kind==1){
+                    if(!cfg[i+6]||(protocol&&kind==3&&in&&mp<(protocol==1?8u:3u)))goto fail;
+                    if(speed>=3||kind==1){if(cfg[i+6]>16)goto fail;interval=cfg[i+6]-1+(speed==1?3:0);if(interval>15){i+=len;continue;}}
                     else {unsigned x=cfg[i+6];while(x>1){x>>=1;interval++;}interval+=3;}
                     payload=mp;
                 }
@@ -313,13 +361,15 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
                     unsigned j=i+len;
                     if(total-j<6||cfg[j]<6||cfg[j]>total-j||cfg[j+1]!=48)goto fail;
                     burst=cfg[j+2];if(burst>15)goto fail;
-                    if(kind==3){payload=cfg[j+4]|(unsigned)cfg[j+5]<<8;if(!payload||payload>mp*(burst+1))goto fail;}
+                    if(kind==3||kind==1){payload=cfg[j+4]|(unsigned)cfg[j+5]<<8;if(!payload||payload>mp*(burst+1))goto fail;}
+                    if(kind==1&&(burst||(cfg[j+3]&3)||payload>mp)){i+=len;continue;}
                 }
                 endpoint *p=&d->ep[id];
                 if(!new_ring(&p->ring)||!alloc_dma(&p->phys,&buf))goto fail;
-                p->buf=(volatile uint8_t *)buf;p->packet=mp;
-                if(kind==3){p->protocol=protocol;p->interface=iface;p->report_size=protocol==1?8:mp;}
-                make_ep(ictx(d,id+1),&p->ring,kind==2?(in?6:2):7,mp,interval,burst,payload);
+                p->buf=(volatile uint8_t *)buf;p->packet=mp;p->kind=kind;p->payload=payload;
+                if(kind==2&&bot&&iface==bot_iface){if(in)bot_in=addr;else bot_out=addr;}
+                if(kind==3&&in&&protocol){p->protocol=protocol;p->interface=iface;p->report_size=protocol==1?8:mp;}
+                make_ep(ictx(d,id+1),&p->ring,kind+(in?4:0),mp,interval,burst,payload);
                 add|=1u<<id;if(id>highest)highest=id;
             }
         }
@@ -342,11 +392,11 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         }
     }
     if(is_hub){if(!scan_hub(d))goto fail;serial_print("USB: xHCI hub enumerated.\r\n");}
+    if(speed==4&&bot_in&&bot_out&&probe_bot(d,bot_out,bot_in))
+        serial_print("USB: xHCI SuperSpeed read-only bulk inquiry verified.\r\n");
     return 1;
 fail:
-    d->active=0;d->failed=1;
-    /* Keep this slot and its DMA reserved until controller reset. */
-    (void)e;
+    release_slot(slot);
     return 0;
 }
 int xhci_device_info(unsigned slot,unsigned *speed,unsigned *root_port,unsigned *route){
@@ -363,7 +413,8 @@ unsigned xhci_device_count(void){
 int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,unsigned value,unsigned index,void *data,unsigned length,unsigned *actual){
     if(actual)*actual=0;
     if(!slot||slot>slot_limit||request_type>255||request>255||value>65535||index>65535||length>4096||(length&&!data))return 0;
-    if(!(request_type&0x60)&&!(request_type&0x80)&&(request==5||request==9||request==11))return 0;
+    if(!(request_type&0x60)&&!(request_type&0x80)&&(request==5||request==9||request==11||((request_type&31)==2&&request==1)))return 0;
+    if(!(request_type&0x60)&&!(request_type&0x80)&&(request==5||request==9||request==11||((request_type&31)==2&&request==1)))return 0;
     usb_slot *d=&devices[slot];
     if(!d->active||d->failed||host_failed)return 0;
     uint8_t *bytes=data;
@@ -374,33 +425,107 @@ int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,u
     if(actual)*actual=n;
     return 1;
 }
-int xhci_bulk_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
+/* A stall is different from a timeout: controller has completed the TD
+ * and halted the endpoint. Reset it and advance the dequeue pointer, but
+ * never automatically replay an application transfer. */
+static int recover_stall(usb_slot *d,unsigned id){
+    endpoint *p=&d->ep[id];xevent e;
+    if(!p->stalled||d->failed||host_failed)return 0;
+    unsigned addr=(id/2)|((id&1)?0x80:0);
+    if(!control(d,0x02,1,0,addr,0,0))return 0;
+    uint64_t trb=push_trb(&commands,0,0,(14u<<10)|(id<<16)|(d->slot<<24));
+    doorbells[0]=0;
+    if(!wait_event(33,trb,&e)){host_failed=1;return 0;}
+    if((e.c>>24)!=1){d->failed=1;return 0;}
+    uint64_t dequeue=(p->ring.phys+16*p->ring.next)|p->ring.cycle;
+    trb=push_trb(&commands,dequeue,0,(16u<<10)|(id<<16)|(d->slot<<24));
+    doorbells[0]=0;
+    if(!wait_event(33,trb,&e)){host_failed=1;return 0;}
+    if((e.c>>24)!=1){d->failed=1;return 0;}
+    p->stalled=0;return 1;
+}
+static int transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual,unsigned kind){
     if(actual)*actual=0;
     if(!slot||slot>slot_limit||!data||!length||length>4096||!(addr&15)||(addr&~0x8fu)||host_failed)return 0;
     usb_slot *d=&devices[slot];unsigned id=(addr&15)*2+(addr>>7),in=addr>>7;
     endpoint *p=&d->ep[id];
-    if(!d->active||d->failed||!p->packet||p->protocol)return 0;
+    if(!d->active||d->failed||!p->packet||p->protocol||p->kind!=kind)return 0;
+    if(kind!=2&&length>p->payload)return 0;
+    if(p->stalled&&!recover_stall(d,id))return 0;
     uint8_t *bytes=data;
     if(!in)for(unsigned i=0;i<length;i++)p->buf[i]=bytes[i];
-    uint64_t trb=push_trb(&p->ring,p->phys,length,(1u<<10)|(1u<<5)|(1u<<2));
+    unsigned flags=(1u<<5)|(1u<<2)|(kind==1?((5u<<10)|(1u<<31)):(1u<<10));
+    uint64_t trb=push_trb(&p->ring,p->phys,length,flags);
     doorbells[slot]=id;xevent e;
     if(!wait_event(32,trb,&e)||(e.d>>24)!=slot||((e.d>>16)&31)!=id){d->failed=1;return 0;}
     unsigned code=e.c>>24,remain=e.c&0xffffffu;
+    if(code==6&&kind!=1){p->stalled=1;return 0;}
+    if(kind==1&&code==23)return 0; /* missed service interval */
     if((code!=1&&code!=13)||remain>length){d->failed=1;return 0;}
     unsigned n=length-remain;
     if(in)for(unsigned i=0;i<n;i++)bytes[i]=p->buf[i];
     if(actual)*actual=n;
     return 1;
 }
+int xhci_bulk_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
+    return transfer(slot,addr,data,length,actual,2);
+}
+int xhci_interrupt_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
+    return transfer(slot,addr,data,length,actual,3);
+}
+int xhci_isochronous_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
+    return transfer(slot,addr,data,length,actual,1);
+}
+static int probe_bot(usb_slot *d,unsigned out,unsigned in){
+    /* Read-only SCSI INQUIRY: CBW (31), data (36), CSW (13). No media I/O. */
+    uint8_t cbw[31],data[36],csw[13];unsigned n;
+    for(unsigned i=0;i<sizeof(cbw);i++)cbw[i]=0;
+    cbw[0]='U';cbw[1]='S';cbw[2]='B';cbw[3]='C';
+    cbw[4]=0x44;cbw[5]=0x56;cbw[8]=36;cbw[12]=0x80;cbw[14]=6;
+    cbw[15]=0x12;cbw[19]=36;
+    if(!xhci_bulk_transfer(d->slot,out,cbw,sizeof(cbw),&n)||n!=sizeof(cbw))return 0;
+    if(!xhci_bulk_transfer(d->slot,in,data,sizeof(data),&n)||n!=sizeof(data))return 0;
+    if(!xhci_bulk_transfer(d->slot,in,csw,sizeof(csw),&n)||n!=sizeof(csw))return 0;
+    return csw[0]=='U'&&csw[1]=='S'&&csw[2]=='B'&&csw[3]=='S'&&
+           csw[4]==0x44&&csw[5]==0x56&&!csw[6]&&!csw[7]&&!csw[8]&&
+           !csw[9]&&!csw[10]&&!csw[11]&&!csw[12];
+}
+static void poll_topology(void){
+    for(unsigned root=0;root<ports&&!host_failed;root++){
+        volatile uint32_t *reg=operational+(PORT_BASE+root*PORT_STRIDE)/4;
+        uint32_t v=*reg;
+        /* Acknowledge only CSC, preserving writable port power and wake bits. */
+        if(v&(1u<<17)){*reg=(v&((1u<<9)|(3u<<14)|(7u<<25)))|(1u<<17);root_seen[root]=0;}
+        unsigned present=v&1;int old=child_slot(root,0,0);
+        if(old&&(!present||(v&(1u<<17)))){
+            release_slot((unsigned)old);root_seen[root]=0;
+        }
+        if(present&&!root_seen[root]&&!child_slot(root,0,0)){
+            root_seen[root]=1;
+            unsigned speed=reset_port(root);
+            if(speed)enumerate(root,speed,0,0,0,0);
+        }
+        if(!present)root_seen[root]=0;
+    }
+    for(unsigned s=1;s<=slot_limit&&!host_failed;s++){
+        usb_slot *d=&devices[s];
+        if(d->active&&d->hub&&!scan_hub_ports(d))d->failed=1;
+    }
+}
 void xhci_poll(void){
     if(!operational||host_failed)return;
-    for(unsigned s=1;s<=slot_limit;s++){
+    xevent e;for(unsigned i=0;i<RING_SIZE&&take_event(&e);i++)dispatch(&e);
+    for(unsigned s=1;s<=slot_limit&&!host_failed;s++){
         usb_slot *d=&devices[s];
-        if(d->active&&!xhci_port_connected(d->root)){
-            d->active=0;usb_desktop_disconnect();
+        if(d->slot&&d->failed){release_slot(s);continue;}
+        if(!d->active)continue;
+        for(unsigned id=2;id<=MAX_ENDPOINTS;id++){
+            endpoint *p=&d->ep[id];
+            if(p->protocol&&p->stalled&&recover_stall(d,id)){p->live=1;arm_report(d,id);}
         }
     }
-    xevent e;for(unsigned i=0;i<RING_SIZE&&take_event(&e);i++)dispatch(&e);
+    uint64_t now=timer_get_ticks();
+    if(now-topology_tick>=25){topology_tick=now;poll_topology();}
 }
 
 static const char *start_controller(const pci_device_t *device, volatile uint32_t *base,
@@ -497,6 +622,9 @@ static const char *start_controller(const pci_device_t *device, volatile uint32_
     serial_print("USB: xHCI DMA command completed successfully.\r\n");
     for(unsigned p=0;p<ports&&!host_failed;p++){
         unsigned speed=reset_port(p);
+        root_seen[p]=xhci_port_connected(p);
+        volatile uint32_t *reg=operational+(PORT_BASE+p*PORT_STRIDE)/4;
+        uint32_t v=*reg;if(v&(1u<<17))*reg=(v&((1u<<9)|(3u<<14)|(7u<<25)))|(1u<<17);
         if(speed)enumerate(p,speed,0,0,0,0);
     }
     if(xhci_device_count())return "XHCI DEVICE POLLING READY";

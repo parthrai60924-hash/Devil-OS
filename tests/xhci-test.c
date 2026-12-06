@@ -1,10 +1,10 @@
 /* Host fixture: exercise DMA ring and event routing without touching hardware. */
 #include <assert.h>
 #include "../kernel/xhci.c"
-static unsigned reports,disconnects;
+static unsigned reports,disconnects,frees;
 uint64_t memory_get_hhdm_offset(void){return 0;}
 uint64_t pmm_alloc_page(void){return 0;}
-void pmm_free_page(uint64_t p){(void)p;}
+void pmm_free_page(uint64_t p){assert(p);frees++;}
 volatile void *mmio_map_boot_window(uint64_t p,unsigned n){(void)p;(void)n;return 0;}
 unsigned pci_device_count(void){return 0;}
 const pci_device_t *pci_device_get(unsigned i){(void)i;return 0;}
@@ -13,9 +13,9 @@ uint16_t pci_read_command(const pci_device_t *d){(void)d;return 0;}
 void pci_write_command(const pci_device_t *d,uint16_t v){(void)d;(void)v;}
 void serial_print(const char *s){(void)s;}
 uint64_t timer_get_ticks(void){static uint64_t tick;return tick++;}
-int usb_desktop_keyboard_report(const uint8_t *p,size_t n){assert(p&&n==8);reports++;return 1;}
-int usb_desktop_mouse_report(const uint8_t *p,size_t n){assert(p&&n==3);reports++;return 1;}
-void usb_desktop_disconnect(void){disconnects++;}
+int usb_desktop_keyboard_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==35);assert(p&&n==8);reports++;return 1;}
+int usb_desktop_mouse_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==67);assert(p&&n==3);reports++;return 1;}
+void usb_desktop_disconnect_source(unsigned id){assert(id==35||id==67);disconnects++;}
 static uint32_t rings[3][64],buffers[3][1024],db[32],ev[RING_SIZE*4],erdp[8];
 int main(void){
     trb_ring r={rings[0],0x1000,0,1};
@@ -48,10 +48,36 @@ int main(void){
     assert(!xhci_bulk_transfer(1,0x81,buffers[0],8,0)); /* HID, not bulk */
     assert(!xhci_bulk_transfer(1,0x82,buffers[0],4097,0));
     endpoint *b=&devices[1].ep[4];
-    b->ring=(trb_ring){rings[0],0x1000,0,1};b->buf=(uint8_t *)buffers[0];b->phys=0xb000;b->packet=512;
+    b->ring=(trb_ring){rings[0],0x1000,0,1};b->buf=(uint8_t *)buffers[0];b->phys=0xb000;b->packet=512;b->kind=2;
     ev[0]=0x1000;ev[1]=0;ev[2]=1u<<24;ev[3]=(32u<<10)|(4u<<16)|(1u<<24);
     uint8_t payload[]={1,2,3};unsigned actual=0;
     assert(xhci_bulk_transfer(1,2,payload,sizeof(payload),&actual)&&actual==3);
     assert(b->buf[0]==1&&b->buf[2]==3&&db[1]==4);
+    /* Periodic transfer type and payload must agree with descriptor. */
+    b->kind=1;b->payload=64;
+    assert(!xhci_bulk_transfer(1,2,payload,sizeof(payload),&actual));
+    assert(!xhci_isochronous_transfer(1,2,payload,65,&actual));
+    ev[4]=0x1010;ev[5]=0;ev[6]=1u<<24;ev[7]=(32u<<10)|(4u<<16)|(1u<<24);
+    assert(xhci_isochronous_transfer(1,2,payload,sizeof(payload),&actual)&&actual==3);
+    assert(((rings[0][7]>>10)&63)==5&&(rings[0][7]>>31)==1);
+    /* A stall is recorded, with no replay and no device-wide failure. */
+    b->kind=2;
+    ev[8]=0x1020;ev[9]=0;ev[10]=6u<<24;ev[11]=(32u<<10)|(4u<<16)|(1u<<24);
+    assert(!xhci_bulk_transfer(1,2,payload,sizeof(payload),&actual)&&b->stalled&&!devices[1].failed);
+    /* A successful Disable Slot is the prerequisite for freeing DMA. */
+    static uint32_t cmd[64],dc[34],ep0ring[64];
+    commands=(trb_ring){cmd,0x7000,0,1};dcbaa=dc;
+    devices[1].slot=1;devices[1].root=0;devices[1].parent=0;
+    assert(child_slot(0,0,0)==1);
+    devices[1].ep[1].ring=(trb_ring){ep0ring,0x9000,0,1};
+    ev[12]=0x9010;ev[13]=0;ev[14]=1u<<24;ev[15]=(32u<<10)|(1u<<16)|(1u<<24);
+    ev[16]=0x7000;ev[17]=0;ev[18]=1u<<24;ev[19]=(33u<<10)|(1u<<24);
+    ev[20]=0x7010;ev[21]=0;ev[22]=1u<<24;ev[23]=(33u<<10)|(1u<<24);
+    assert(recover_stall(&devices[1],4)&&!b->stalled);
+    assert(((cmd[3]>>10)&63)==14&&((cmd[7]>>10)&63)==16&&cmd[4]==0x1031);
+    ev[24]=0x7020;ev[25]=0;ev[26]=1u<<24;ev[27]=(33u<<10)|(1u<<24);
+    /* Mark remaining synthetic entries unavailable, not real completions. */
+    for(unsigned i=7;i<RING_SIZE;i++)ev[i*4+3]=1;
+    release_slot(1);assert(frees==5&&!devices[1].slot&&devices[2].active);
     return 0;
 }

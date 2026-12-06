@@ -1,14 +1,20 @@
 # Experimental xHCI host support
 
-Enabled only by the existing USB Test boot entry. One controller, up to 16 slots, root-port enumeration and bounded recursive hub enumeration (up to five tiers and 15 ports per hub). Supports standard xHCI speed IDs 1–4, EP0 control, bulk IN/OUT, and boot HID interrupt IN. SuperSpeed endpoints require a valid endpoint companion descriptor. Scratchpad pages, per-slot contexts, per-endpoint rings and 64 event entries are allocated independently or with non-overlapping DMA regions.
+Enabled by the existing USB Test boot entry. Supports one controller, up to 16 active slots, root/hub enumeration (five tiers and 15 ports per hub), root and hub attachment/removal polling, and safe DMA cleanup after successful Disable Slot. Failed command completion retains DMA rather than recycling it. Unsupported or failed devices are retried on reconnect, not in a tight loop.
 
-The public interfaces in kernel/xhci.h must be used serially in the main loop, not from interrupt context. Enumerate active slots with xhci_device_info; transfer length is at most 4096 bytes. A timeout prevents subsequent reuse of the affected device. Device class drivers are responsible for protocol framing and must not change the device address, interface alternate setting, configuration, or endpoint state behind the host controller's back.
+Standard xHCI speed IDs 1–4, EP0 control, bulk IN/OUT, interrupt IN/OUT, and bounded one-packet isochronous transfers are implemented. SuperSpeed companion descriptors are validated. Boot HID uses independent per-slot/endpoint input state. Non-control endpoint STALL recovery clears USB endpoint halt, resets the controller endpoint and sets its transfer dequeue pointer. The failed application transfer is never automatically replayed.
+
+Public APIs in kernel/xhci.h must run serially in the main loop; maximum transfer length is 4096 bytes. Periodic length is additionally limited to the configured service payload. Class drivers remain responsible for protocol framing; do not independently change the address, configuration, alternate setting or endpoint state. A timeout quarantines the device until Disable Slot is confirmed.
+
+A SuperSpeed SCSI Bulk-Only Transport interface is probed with a read-only INQUIRY command and checked CSW during the opt-in USB Test boot. It performs no disk sector writes or reads.
 
 ## Verification
-- Host fixture exercises ring wrap, event routing, stale completions, SuperSpeed context fields and synthetic bulk completion.
-- Existing keyboard and mouse QEMU smoke commands remain supported.
-- Additional experimental smoke commands on the USB Test ISO: `python3 tests/qemu-smoke.py build/usb-test.iso --usb-multi`, `--usb-hub`, `--usb-super`. The last tests enumeration only, not actual USB3 bulk I/O.
-- Full VM and physical testing is pending. No real hardware claim.
+
+- Earlier GitHub Actions run 47626554413 passed ISO build, component tests, BIOS desktop boot, USB keyboard and USB mouse tests. It predates this update.
+- Local host fixtures cover transfer-ring wrap, event routing, stale completions, context fields, synthetic bulk/isochronous completion, STALL recovery command sequence, safe slot cleanup and per-device desktop HID aggregation.
+- CI's existing USB keyboard case now tests unplug/replug and launches independent QEMU cases for multiple devices, a hub with two devices, and SuperSpeed enumeration plus read-only bulk INQUIRY. Individual switches: `--usb-multi`, `--usb-hub`, `--usb-super`.
+- New VM results and physical USB controller interoperability are pending.
 
 ## Remaining limitations
-No USB 3.2 custom speed-ID mapping, general isochronous/interrupt endpoints, streams, hotplug re-enumeration, hub-change polling, endpoint stall recovery, multiple host controllers, generalized HID or USB mass storage class driver. DMA pages are reserved until reset; failed or disconnected slots are not reused. Desktop HID aggregation is shared, so simultaneous same-type HID devices can interfere. Hub and SuperSpeed interoperability must be verified before default enablement.
+
+No alternate-setting selection, continuous or high-bandwidth isochronous scheduling, streams, USB 3.2 custom speed-ID mapping, arbitrary HID report parsing, multiple host controllers, fully generalized hub/TT support or complete mass-storage class driver. Polling may block briefly on control requests. The implementation is experimental and not certified for real hardware.

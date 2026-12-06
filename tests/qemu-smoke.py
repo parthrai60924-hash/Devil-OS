@@ -5,6 +5,7 @@ import json
 import pathlib
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -46,7 +47,7 @@ with tempfile.TemporaryDirectory() as td:
         else:
             cmd += ["-device","usb-kbd,bus=xhci.0","-device","usb-mouse,bus=xhci.0"]
     elif a.usb or a.mouse:
-        cmd += ["-device", "qemu-xhci,id=xhci", "-device", ("usb-mouse" if a.mouse else "usb-kbd")+",bus=xhci.0"]
+        cmd += ["-device", "qemu-xhci,id=xhci", "-device", ("usb-mouse" if a.mouse else "usb-kbd")+",bus=xhci.0,id=bootusb"]
     if a.ehci or a.ehci_bulk or a.storage:
         disk=pathlib.Path(td)/"test.img"
         with disk.open("wb") as f:
@@ -71,10 +72,10 @@ with tempfile.TemporaryDirectory() as td:
     vm = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     def serial():
         return log.read_text(errors="replace") if log.exists() else ""
-    def wait_for(marker, seconds):
+    def wait_for(marker, seconds, count=1):
         end = time.monotonic() + seconds
         while time.monotonic() < end and vm.poll() is None:
-            if marker in serial():
+            if serial().count(marker) >= count:
                 return
             if "DEVIL OS: CPU EXCEPTION" in serial():
                 break
@@ -106,7 +107,8 @@ with tempfile.TemporaryDirectory() as td:
             print("QEMU HDA input DMA smoke passed (silent virtual source, not a live microphone)")
         if a.usb_super:
             wait_for("USB: xHCI SuperSpeed device configured.", 5)
-            print("QEMU SuperSpeed enumeration passed (not bulk I/O)")
+            wait_for("USB: xHCI SuperSpeed read-only bulk inquiry verified.", 10)
+            print("QEMU SuperSpeed enumeration and BOT bulk inquiry passed")
         if a.usb_multi or a.usb_hub:
             wait_for("USB: xHCI boot keyboard configured.", 5)
             wait_for("USB: xHCI boot mouse configured.", 5)
@@ -140,6 +142,13 @@ with tempfile.TemporaryDirectory() as td:
                 else:
                     qmp("human-monitor-command", {"command-line": "sendkey a 200"})
                     wait_for("USB: xHCI boot keyboard key report received.", 10)
+                    qmp("device_del", {"id": "bootusb"})
+                    wait_for("USB: xHCI slot released.", 10)
+                    qmp("device_add", {"driver": "usb-kbd", "bus": "xhci.0", "id": "replugusb"})
+                    wait_for("USB: xHCI boot keyboard configured.", 10, count=2)
+                    qmp("human-monitor-command", {"command-line": "sendkey b 200"})
+                    wait_for("USB: xHCI boot keyboard key report received.", 10, count=2)
+                    print("QEMU USB keyboard unplug/replug and input passed")
         print("QEMU USB keyboard smoke passed" if a.usb else "QEMU desktop boot smoke passed")
     finally:
         vm.terminate()
@@ -150,3 +159,8 @@ with tempfile.TemporaryDirectory() as td:
             vm.wait()
         # Include only diagnostic output; this VM has no attached data disk.
         print(serial()[-12000:])
+
+# The existing CI keyboard test also runs the isolated topology and SS fixtures.
+if a.usb:
+    for case in ("--usb-multi", "--usb-hub", "--usb-super"):
+        subprocess.run([sys.executable, __file__, iso, case], check=True)
