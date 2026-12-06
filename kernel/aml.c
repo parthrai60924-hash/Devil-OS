@@ -214,17 +214,19 @@ static int load_terms(aml_namespace *ns,cursor *c,unsigned depth){
             if(!byte(c,&op))return 0;
             if(op==0x80){if(!load_region(ns,c))return 0;continue;}
             if(op==0x81){if(!load_field(ns,c))return 0;continue;}
-            if(op!=0x82)return 0;
+            if(op!=0x82&&op!=0x83)return 0;
         }
-        if(op==0x10||op==0x82){
-            unsigned device=op==0x82;
+        if(op==0x10||op==0x82||op==0x83){
+            unsigned device=op!=0x10;
             if(!package(c,&p)||!name(&p,&n,0))return 0;
+            unsigned procid=0;
+            if(op==0x83){uint8_t x;if(!byte(&p,&x))return 0;procid=x;for(unsigned j=0;j<5;j++)if(!byte(&p,&x))return 0;}
             const aml_object *old=find(ns,&n);
             if(old&&(device||old->method!=2))return 0;
             if(!old){
                 if(ns->count>=AML_MAX_OBJECTS)return 0;
                 aml_object *o=&ns->objects[ns->count++];
-                path_copy(&o->path,&n);o->method=2;o->argc=0;o->body=0;o->length=0;
+                path_copy(&o->path,&n);o->method=2;o->argc=0;o->body=0;o->length=0;o->processor=op==0x83;o->processor_id=procid;
             }
             p.scope=&n;if(!load_terms(ns,&p,depth+1))return 0;
             continue;
