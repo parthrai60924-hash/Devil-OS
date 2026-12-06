@@ -17,6 +17,7 @@
 #include "xhci.h"
 #include "network.h"
 #include "audio.h"
+#include "battery.h"
 
 #define MAX_TRACKED_ALLOCATIONS 64
 #define HISTORY_SIZE 8
@@ -596,7 +597,7 @@ static void execute_command(void)
         gui_console_add_line("AVAILABLE COMMANDS:");
         gui_console_add_line("HELP INFO VERSION HISTORY");
         gui_console_add_line("CPU MEMORY HARDWARE PCI USB NET DHCP");
-        gui_console_add_line("SOUND TONE MIC VOLUP VOLDOWN");
+        gui_console_add_line("SOUND TONE MIC VOLUP VOLDOWN BATTERY");
         gui_console_add_line("PMM ALLOC FREE");
         gui_console_add_line("TIME UPTIME IDT ACPI REBOOT SHUTDOWN");
         gui_console_add_line("LS PWD CD MKDIR TOUCH");
@@ -738,6 +739,11 @@ static void execute_command(void)
     else if (command_is("VOLDOWN") || command_is("voldown")) {
         audio_adjust_volume(-10);
         gui_console_add_line("OUTPUT VOLUME DECREASED");
+    }
+    else if (command_is("BATTERY") || command_is("battery")) {
+        battery_info b; char value[24];
+        if(battery_read(&b)){number_to_text(b.percent,value);gui_console_add_line("SMART BATTERY CHARGE (%)");gui_console_add_line(value);}
+        else gui_console_add_line("SMART BATTERY UNAVAILABLE");
     }
     else if (command_is("SHUTDOWN") || command_is("shutdown")) {
         gui_console_add_line(acpi_power_shutdown()?"ACPI S5 REQUESTED":"ACPI S5 UNAVAILABLE");

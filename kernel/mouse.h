@@ -11,4 +11,5 @@ int mouse_get_x(void);
 int mouse_get_y(void);
 uint8_t mouse_get_buttons(void);
 
+void mouse_enable_touchpad_test(void);
 #endif

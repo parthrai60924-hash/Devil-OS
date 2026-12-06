@@ -138,6 +138,7 @@ void kernel_main(void)
     pci_probe();
     network_probe();
     boot_screen_progress(45);
+    if(boot_option("touchpad-test")) mouse_enable_touchpad_test();
     int mouse_ok = mouse_init((int)framebuffer_width(), (int)framebuffer_height());
     serial_print(mouse_ok ? "BOOT: PS/2 mouse ready.\r\n"
                           : "BOOT WARNING: PS/2 mouse unavailable.\r\n");

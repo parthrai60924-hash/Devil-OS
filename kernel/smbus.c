@@ -22,18 +22,21 @@ int smbus_init(void){
     }
     return 0;
 }
-int smbus_read_byte(uint8_t addr,uint8_t cmd,uint8_t *v){
+static int read_data(uint8_t addr,uint8_t cmd,uint16_t *v,int word){
     if(!base||!v||addr<8||addr>0x77)return 0;
     unsigned i;
     for(i=0;i<100000;i++){if(!(rd(0)&0x41))break;__asm__ volatile("pause");}
     if(i==100000)return 0;
-    wr(0,0x1e);wr(3,cmd);wr(4,(uint8_t)((addr<<1)|1));wr(2,0x48);
+    wr(0,0x1e);wr(3,cmd);wr(4,(uint8_t)((addr<<1)|1));wr(2,word?0x4c:0x48);
     for(i=0;i<1000000;i++){
         uint8_t s=rd(0);
         if(s&0x1c){wr(0,s&0x1e);return 0;}
-        if(!(s&1)&&(s&2)){*v=rd(5);wr(0,2);return 1;}
+        if(!(s&1)&&(s&2)){*v=rd(5);if(word)*v|=(uint16_t)rd(6)<<8;wr(0,2);return 1;}
         __asm__ volatile("pause");
     }
     /* Do not retry a timed-out controller until reboot. */
     timed_out=1;base=0;return 0;
 }
+
+int smbus_read_byte(uint8_t addr,uint8_t cmd,uint8_t *v){uint16_t n;if(!v||!read_data(addr,cmd,&n,0))return 0;*v=(uint8_t)n;return 1;}
+int smbus_read_word(uint8_t addr,uint8_t cmd,uint16_t *v){return read_data(addr,cmd,v,1);}

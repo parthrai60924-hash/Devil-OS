@@ -1,5 +1,8 @@
 #include <stdint.h>
 #include "mouse.h"
+#include "touchpad.h"
+#include "timer.h"
+#include "serial.h"
 #include "usb_desktop_input.h"
 
 static int mouse_x = 400;
@@ -10,6 +13,10 @@ static int screen_h = 600;
 static uint8_t buttons = 0;
 static uint8_t packet[3];
 static int packet_index = 0;
+static int touchpad_requested,touchpad_active;
+static touchpad_state tp;
+static uint64_t tp_last;
+void mouse_enable_touchpad_test(void){touchpad_requested=1;}
 
 static inline uint8_t inb(uint16_t port)
 {
@@ -99,6 +106,23 @@ static int mouse_write(uint8_t value)
     return response == 0xFA;
 }
 
+static int syn_arg(uint8_t v){
+    if(!mouse_write(0xe6))return 0;
+    for(int i=6;i>=0;i-=2)if(!mouse_write(0xe8)||!mouse_write((v>>i)&3))return 0;
+    return 1;
+}
+static int syn_query(uint8_t q,uint8_t out[3]){
+    if(!syn_arg(q)||!mouse_write(0xe9))return 0;
+    for(unsigned i=0;i<3;i++)if(!wait_mouse_response(out+i))return 0;
+    return 1;
+}
+static int syn_start(void){
+    uint8_t r[3];
+    if(!syn_query(0,r)||r[1]!=0x47)return 0;
+    if(!syn_query(3,r)||!(r[2]&0x80))return 0;
+    return syn_arg(0x80)&&mouse_write(0xf3)&&mouse_write(0x14);
+}
+
 void mouse_set_bounds(int width, int height)
 {
     if (width > 0)
@@ -158,6 +182,12 @@ int mouse_init(int width, int height)
     if (!mouse_write(0xF6))
         return 0;
 
+    touchpad_active=0;
+    if(touchpad_requested){
+        if(!mouse_write(0xf5))return 0;
+        if(syn_start()){touchpad_active=1;touchpad_reset(&tp);serial_print("INPUT: Synaptics absolute touchpad configured.\r\n");}
+        else if(!mouse_write(0xf6))return 0;
+    }
     /* Enable mouse data reporting. */
     if (!mouse_write(0xF4))
         return 0;
@@ -183,9 +213,21 @@ int mouse_poll(void)
     uint8_t data = inb(0x60);
     if (status & 0xc0) {
         packet_index = 0;
+        touchpad_sync_reset(&tp);
         return 0;
     }
 
+    if(touchpad_active){
+        int dx,dy;uint8_t b;
+        uint64_t now=timer_get_ticks();
+        if(now-tp_last>=5)touchpad_sync_reset(&tp);
+        tp_last=now;
+        if(!touchpad_byte(&tp,data,&dx,&dy,&b))return 0;
+        int64_t x=(int64_t)mouse_x+dx,y=(int64_t)mouse_y+dy;
+        mouse_x=x<0?0:x>=screen_w?screen_w-1:(int)x;
+        mouse_y=y<0?0:y>=screen_h?screen_h-1:(int)y;
+        buttons=b;return 1;
+    }
     /* Synchronize to the first byte of a standard 3-byte packet. */
     if (packet_index == 0 && !(data & 0x08))
         return 0;

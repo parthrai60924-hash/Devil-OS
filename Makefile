@@ -55,6 +55,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/usb_hid_boot.o \
           build/kernel/usb_desktop_input.o \
           build/kernel/smbus.o \
+          build/kernel/battery.o \
+          build/kernel/touchpad.o \
           build/kernel/thermal_decode.o \
           build/kernel/dhcp.o \
           build/kernel/network.o \
