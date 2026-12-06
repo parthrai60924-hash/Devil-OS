@@ -90,3 +90,7 @@ echo "WPA3 pairwise rekey and duplicate handshake replay-counter preservation te
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-s3-test.c kernel/acpi_s3.c kernel/acpi_s3_wake.S kernel/aml.c -o "$tmp/acpi-s3-test"
 "$tmp/acpi-s3-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-station-test.c kernel/wifi_wpa3_station.c kernel/wifi_scan.c kernel/wifi_sae_auth.c kernel/wifi_sae_native.c kernel/wifi_sae_h2e.c kernel/wifi_p256.c kernel/wifi_wpa3_link.c kernel/wifi_link.c kernel/wifi_ccmp.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c -lcrypto -o "$tmp/wpa3-station-test"
+"$tmp/wpa3-station-test"
+echo "Synthetic native H2E WPA3 station authentication, association and EAPOL frame integration tests passed."
