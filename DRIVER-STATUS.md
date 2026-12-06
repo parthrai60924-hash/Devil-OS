@@ -12,8 +12,8 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | HDA | QEMU capture DMA (silent virtual source) | Real microphone, codec routing breadth |
 | ACPI | Limited static S5 and reset code | Sleep/resume, AML methods, physical verification |
 | SMBus | Intel ICH9/10 byte and word reads | General controller and device support |
-| CPU power | Guarded Intel HWP; AMD feature detection, counters, P-state readback and opt-in firmware-enabled CPPC autonomous request (CI pending) | Physical validation, shared-memory CPPC, SMP policy, legacy switching and dynamic governor |
-| Thermal | Guarded Intel DTS | Physical validation, AMD support |
+| CPU power | Guarded Intel HWP; AMD vendor/capabilities, counters, P-state monitoring, bounded CPPC policy, opt-in interactive governor; experimental xAPIC AP mailbox with repeated per-core requests. Run 47632523989 passed before the mailbox extension; later build passed but AMD VM failed on APIC routing; fixes committed. | Reverify latest four-vCPU VM test, physical validation, x2APIC, full SMP scheduling, shared-memory CPPC, legacy switching and resume policy |
+| Thermal | Guarded Intel DTS; opt-in AMD Zen package Tctl for selected PCI IDs; decoder fixtures passed | Physical validation, wider CPU models and calibrated Tdie/CCD support |
 | Battery | Smart Battery SMBus, opt-in taskbar | ACPI EC/control-method batteries |
 | Touchpad | Opt-in Synaptics PS/2 absolute packets | I2C-HID, multitouch and physical verification |
 | Wi-Fi | Beacon/RSN parser, portable station authentication/association state, open-network Ethernet encapsulation, WPA2 PMK/PTK and MIC verification components | AR9285 radio transport, real AP connection, complete EAPOL handshake, CCMP, secure entropy, WPA3 and end-to-end tests |
