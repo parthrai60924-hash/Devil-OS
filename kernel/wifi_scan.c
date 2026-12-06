@@ -12,9 +12,9 @@ static int parse_rsn(const uint8_t *p,size_t n,wifi_bss *b){
     if(n<2)return 0;
     unsigned akms=le16(p);p+=2;n-=2;
     if(!akms||akms>n/4)return 0;
-    while(akms--){psk|=suite(p,2);p+=4;n-=4;}
+    while(akms--){psk|=suite(p,2);b->sae_advertised|=suite(p,8);p+=4;n-=4;}
     if(n==1)return 0;
-    if(n>=2){b->pmf_required=(le16(p)>>6)&1;p+=2;n-=2;}
+    if(n>=2){b->pmf_required=(le16(p)>>6)&1;b->pmf_capable=(le16(p)>>7)&1;p+=2;n-=2;}
     if(n){
         if(n<2)return 0;
         unsigned pmkids=le16(p);p+=2;n-=2;
