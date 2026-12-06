@@ -2,8 +2,8 @@
 
 ## Implemented
 
-- The AML evaluator supports a bounded subset: integer and Package values, methods with arguments and locals, selected arithmetic/logical/control-flow and bit-scan opcodes, bounded String literals, nested Scope/Device/Processor declarations, and bounded name resolution.
-- Bounded inert String and Buffer literals are retained; ToInteger supports integer, numeric-string, and buffer inputs. String conversion follows the AML decimal/0x form and bounded Buffer conversion reads at most the first eight bytes. General Buffer operators remain unsupported.
+- The AML evaluator supports a bounded subset: integer and Package values, methods with arguments and locals, selected arithmetic/logical/control-flow, comparison, BCD, and bit-scan opcodes, bounded String/Buffer literals, nested Scope/Device/Processor declarations, and bounded name resolution.
+- Bounded inert String and Buffer literals are retained; ToInteger supports integer, numeric-string, and buffer inputs. Logical comparison and BCD conversion operators are also supported. String conversion follows the AML decimal/0x form and bounded Buffer conversion reads at most the first eight bytes. General Buffer operators remain unsupported.
 - SystemMemory and SystemIO OperationRegion/Field access is available only through explicit caller-supplied callbacks. A narrowly validated Generic Register resource template is supported for CPPC.
 - AML _S1_ and _S3_ sleep types can be read. Optional root-level _PTS(state) and _WAK(state) methods wrap the callback-based sleep path and legacy S1 helper; a failing method stops the transition.
 - The legacy fixed-I/O S1 helper validates PM1 blocks, clears wake status, requests S1, and checks for wake.
