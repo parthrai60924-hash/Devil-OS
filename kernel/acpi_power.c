@@ -14,6 +14,11 @@ static unsigned types_a[4],types_b[4];
 static unsigned sleep_mask;
 static acpi_s1_config s1_config;
 static const aml_region_io *aml_io;
+static const uint8_t *cppc_pcct;
+static size_t cppc_pcct_size;
+static acpi_pcc cppc_pcc_channel;
+static unsigned cppc_pcc_claimed;
+void acpi_power_set_pcct(const uint8_t *p,size_t n){if(!cppc_pcc_claimed&&!cppc_pcct){cppc_pcct=p;cppc_pcct_size=n;}}
 static acpi_cpu_policy_ops cpu_policy_ops;
 static unsigned cpu_policy_pending;
 int acpi_power_bind_cpu_policy(const acpi_cpu_policy_ops *ops){
@@ -173,6 +178,8 @@ static int cppc_nvs_write(void *ctx,uint64_t addr,unsigned bytes,uint64_t value)
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     return 1;
 }
+static uint64_t cppc_pcc_time(void *ctx){(void)ctx;return timer_monotonic_ticks()*UINT64_C(10000);}
+static void cppc_pcc_relax(void *ctx){(void)ctx;__asm__ volatile("pause");}
 int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *out){
     if(!out)return 0;
     out->ready=0;
@@ -191,5 +198,23 @@ int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *out){
     unsigned n=4*cpu->path.depth;
     path[n]='_';path[n+1]='C';path[n+2]='P';path[n+3]='C';
     aml_value v;const acpi_cppc_io io={0,cppc_nvs_read,cppc_nvs_write};
-    return aml_eval_path(&aml,path,cpu->path.depth+1,0,0,&v)&&acpi_cppc_open(out,&v,&io);
+    if(!aml_eval_path(&aml,path,cpu->path.depth+1,0,0,&v))return 0;
+    unsigned found=0,id=0;
+    for(unsigned i=0;i<v.count;i++)if(v.reg_mask&(1u<<i)){
+        uint32_t meta=v.reg_meta[i];
+        if((meta&255)==10){
+            if(found&&id!=(meta>>24))return 0;
+            found=1;id=meta>>24;
+        }
+    }
+    if(!found)return acpi_cppc_open(out,&v,&io);
+    /* Do not share channels with other clients or reopen a failed channel.
+     * Both shared memory and doorbell must reside in authorized ACPI NVS. */
+    if(cppc_pcc_claimed||!cppc_pcct)return 0;
+    const acpi_pcc_io pio={0,cppc_nvs_read,cppc_nvs_write,cppc_pcc_time,cppc_pcc_relax};
+    if(!acpi_pcc_open(&cppc_pcc_channel,cppc_pcct,cppc_pcct_size,id,&pio))return 0;
+    if(!memory_acpi_nvs(cppc_pcc_channel.base,(unsigned)cppc_pcc_channel.length)||
+       !memory_acpi_nvs(cppc_pcc_channel.doorbell,cppc_pcc_channel.bytes))return 0;
+    cppc_pcc_claimed=1;
+    return acpi_cppc_open_pcc(out,&v,&cppc_pcc_channel);
 }
