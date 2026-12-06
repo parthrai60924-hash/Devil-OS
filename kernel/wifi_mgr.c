@@ -168,6 +168,9 @@ void wifi_mgr_poll(wifi_mgr *m,uint64_t now){
         else handshake_rx(m,m->raw,n,now);
         if(m->state==WIFI_MGR_FAILED)return;
     }
+    if(m->t.poll&&!m->t.poll(m->t.ctx,now)){
+        fail(m,WIFI_MGR_ERR_TRANSPORT);return;
+    }
     timers(m,now);
 }
 
