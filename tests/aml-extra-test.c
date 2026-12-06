@@ -31,5 +31,18 @@ int main(void){
     assert(aml_load(&ns,find_bits,sizeof(find_bits)));
     assert(aml_eval(&ns,"FSL0",0,0,&v)&&v.item[0]==15);
     assert(aml_eval(&ns,"FSR0",0,0,&v)&&v.item[0]==1);
-    puts("Additional AML arithmetic, logical, bounded string, and bit-scan opcodes passed.");
+    unsigned char to_int[]={0x14,0x0f,'H','E','X','0',0,0xa4,0x99,0x0d,'0','x','2','a',0,0,
+        0x14,0x0e,'D','E','C','0',0,0xa4,0x99,0x0d,'1','2','3',0,0};
+    assert(aml_load(&ns,to_int,sizeof(to_int)));
+    assert(aml_eval(&ns,"HEX0",0,0,&v)&&v.item[0]==42);
+    assert(aml_eval(&ns,"DEC0",0,0,&v)&&v.item[0]==123);
+    unsigned char buffers[]={0x08,'B','U','F','0',0x11,0x05,0x0a,4,0x2a,0x01,
+        0x14,0x0f,'B','I','N','T',0,0xa4,0x99,0x11,0x05,0x0a,4,0x2a,0x01,0};
+    assert(aml_load(&ns,buffers,sizeof(buffers)));
+    assert(aml_eval(&ns,"BUF0",0,0,&v)&&v.is_buffer&&v.buffer_length==4&&v.buffer[0]==0x2a&&v.buffer[1]==1&&v.buffer[3]==0);
+    assert(aml_eval(&ns,"BINT",0,0,&v)&&v.item[0]==0x12a);
+    unsigned char bad_to_int[]={0x14,0x0d,'B','A','D','I',0,0xa4,0x99,0x0d,'1','x',0,0};
+    assert(aml_load(&ns,bad_to_int,sizeof(bad_to_int)));
+    assert(!aml_eval(&ns,"BADI",0,0,&v));
+    puts("Additional AML arithmetic, logical, bounded strings, conversion, and bit-scan opcodes passed.");
 }
