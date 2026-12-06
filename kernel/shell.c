@@ -596,7 +596,7 @@ static void execute_command(void)
     if (command_is("HELP")) {
         gui_console_add_line("AVAILABLE COMMANDS:");
         gui_console_add_line("HELP INFO VERSION HISTORY");
-        gui_console_add_line("CPU MEMORY HARDWARE PCI USB NET DHCP");
+        gui_console_add_line("CPU MEMORY HARDWARE PCI USB NET DHCP WIFI");
         gui_console_add_line("SOUND TONE MIC VOLUP VOLDOWN BATTERY");
         gui_console_add_line("PMM ALLOC FREE");
         gui_console_add_line("TIME UPTIME IDT ACPI REBOOT SHUTDOWN");
@@ -704,6 +704,16 @@ static void execute_command(void)
     }
     else if (command_is("NET") || command_is("net")) {
         show_network();
+    }
+    else if (command_is("WIFI") || command_is("wifi")) {
+        unsigned found=0;
+        for(unsigned i=0;i<pci_device_count();i++){
+            const pci_device_t *d=pci_device_get(i);
+            if(d->class_code==2&&d->subclass==0x80){
+                char label[PCI_DESCRIPTION_SIZE];pci_format_device(d,label);gui_console_add_line(label);found++;
+            }
+        }
+        gui_console_add_line(found?"WIRELESS CANDIDATE - RADIO DRIVER NOT AVAILABLE":"NO PCI WIRELESS CANDIDATE");
     }
     else if (command_is("DHCP") || command_is("dhcp")) {
         if (network_dhcp())

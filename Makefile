@@ -27,6 +27,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/acpi_power.o \
           build/kernel/acpi_s5.o \
           build/kernel/vga.o \
+          build/kernel/virtio_gpu.o \
+          build/kernel/wifi_scan.o \
           build/kernel/framebuffer.o \
           build/kernel/gui.o \
           build/kernel/keyboard.o \

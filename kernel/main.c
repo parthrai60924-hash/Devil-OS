@@ -18,6 +18,7 @@
 #include "network.h"
 #include "audio.h"
 #include "vga.h"
+#include "virtio_gpu.h"
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
@@ -161,6 +162,7 @@ void kernel_main(void)
     network_init();
     audio_init();
     vga_init();
+    if(boot_option("gpu-test")&&virtio_gpu_init()) mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
     boot_screen_progress(70);
     keyboard_init();
     if(boot_option("battery-test")) gui_enable_native_battery();
@@ -230,6 +232,7 @@ void kernel_main(void)
                 seconds
             );
             gui_update_dynamic();
+            if(virtio_gpu_active())virtio_gpu_present();
 
             serial_print("PIT ticks: ");
             print_number(timer_get_ticks());

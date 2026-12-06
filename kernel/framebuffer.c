@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <limine.h>
 #include "framebuffer.h"
+#include "virtio_gpu.h"
 
 static volatile struct limine_framebuffer *active_fb = 0;
 static struct limine_framebuffer driver_framebuffer;
@@ -61,6 +62,7 @@ void framebuffer_frame_end(void)
     }
 
     dirty = 0;
+    if(virtio_gpu_active())virtio_gpu_present();
 }
 
 __attribute__((used, section(".requests")))

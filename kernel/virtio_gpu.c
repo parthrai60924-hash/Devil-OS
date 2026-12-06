@@ -1,0 +1,140 @@
+/* Experimental modern VirtIO PCI 2D scanout, synchronous control queue.
+ * CPU rasterization only: no virgl/3D acceleration. */
+#include <stdint.h>
+#include "virtio_gpu.h"
+#include "pci.h"
+#include "memory.h"
+#include "mmio.h"
+#include "framebuffer.h"
+#include "timer.h"
+#include "serial.h"
+typedef struct {uint64_t addr;uint32_t len;uint16_t flags,next;} descriptor;
+static volatile uint8_t *common;
+static volatile uint16_t *notify;
+static volatile descriptor *desc;
+static volatile uint16_t *avail,*used_idx;
+static volatile uint32_t *used,*req,*rsp;
+static uint64_t dma,pixels_phys;
+static unsigned width,height;
+static unsigned short last;
+static uint32_t fence_id;
+static int live,failed,shown;
+static const pci_device_t *dev;
+static void fence(void){__asm__ volatile("mfence":::"memory");}
+static uint32_t r32(unsigned o){return *(volatile uint32_t *)(common+o);}
+static uint16_t r16(unsigned o){return *(volatile uint16_t *)(common+o);}
+static void w32(unsigned o,uint32_t v){*(volatile uint32_t *)(common+o)=v;}
+static void w16(unsigned o,uint16_t v){*(volatile uint16_t *)(common+o)=v;}
+static void w64(unsigned o,uint64_t v){w32(o,(uint32_t)v);w32(o+4,v>>32);}
+static volatile uint8_t *map_cap(unsigned pos,unsigned min,unsigned *length){
+    uint32_t b=pci_config_read32(dev,pos+4),offset=pci_config_read32(dev,pos+8),n=pci_config_read32(dev,pos+12);
+    unsigned bar=b&255;
+    if(bar>5||n<min||n>65536||offset>UINT32_MAX-n)return 0;
+    uint64_t phys=pci_mmio_bar(dev,bar);
+    if(!phys||phys>UINT64_MAX-offset)return 0;
+    *length=n;return mmio_map_boot_window(phys+offset,n);
+}
+static int discover(void){
+    unsigned notify_len=0,mult=0,common_len=0;
+    volatile uint8_t *notify_base=0;
+    if(!(pci_config_read32(dev,4)&0x00100000u))return 0;
+    unsigned pos=pci_config_read32(dev,0x34)&0xfc;
+    for(unsigned count=0;pos>=0x40&&pos<=0xfc&&count<48;count++){
+        uint32_t h=pci_config_read32(dev,pos);
+        unsigned next=(h>>8)&0xfc,len=(h>>16)&255,type=h>>24;
+        if((h&255)==9&&len>=16&&pos+len<=256){
+            if(type==1&&!common)common=map_cap(pos,56,&common_len);
+            if(type==2&&len>=20&&!notify_base){notify_base=map_cap(pos,2,&notify_len);mult=pci_config_read32(dev,pos+16);}
+        }
+        if(next==pos)break;
+        pos=next;
+    }
+    if(!common||!notify_base)return 0;
+    common[20]=0;
+    unsigned spins=1000000;while(common[20]&&--spins)__asm__ volatile("pause");
+    if(!spins)return 0;
+    common[20]=1;common[20]=3;
+    w32(0,1);if(!(r32(4)&1))return 0;
+    w32(8,0);w32(12,0);w32(8,1);w32(12,1);
+    common[20]=11;if(!(common[20]&8))return 0;
+    w16(22,0);unsigned q=r16(24);
+    if(q<8||r16(28))return 0;
+    uint64_t offset=(uint64_t)r16(30)*mult;
+    if(offset+2>notify_len||(offset&1))return 0;
+    notify=(volatile uint16_t *)(notify_base+offset);
+    w16(24,8);w16(26,0xffff);
+    return 1;
+}
+static void fail(void){
+    failed=1;live=0;
+    if(common)common[20]|=128;
+    if(dev)pci_write_command(dev,pci_read_command(dev)&~4u);
+    /* Retain all DMA pages: controller may still own them. */
+}
+static void prepare(unsigned type){
+    for(unsigned i=0;i<128;i++){req[i]=0;rsp[i]=0;}
+    req[0]=type;req[1]=1;req[2]=++fence_id;
+}
+static int send(unsigned bytes,unsigned response){
+    if(failed)return 0;
+    desc[0]=(descriptor){dma+512,bytes,1,1};
+    desc[1]=(descriptor){dma+1024,512,2,0};
+    unsigned short at=avail[1];avail[2+at%8]=0;
+    fence();avail[1]=at+1;fence();*notify=0;
+    uint64_t start=timer_get_ticks();
+    for(unsigned i=0;i<10000000;i++){
+        if(*used_idx!=(uint16_t)last){
+            fence();unsigned id=used[2*(last%8)],len=used[2*(last%8)+1];last++;
+            if(id==0&&len>=24&&len<=512&&rsp[0]==response&&rsp[2]==fence_id)return 1;
+            fail();return 0;
+        }
+        if(timer_get_ticks()-start>=200)break;
+        __asm__ volatile("pause");
+    }
+    fail();return 0;
+}
+int virtio_gpu_active(void){return live;}
+int virtio_gpu_present(void){
+    if(!live)return 0;
+    prepare(0x105);req[8]=width;req[9]=height;req[12]=1;
+    if(!send(56,0x1100))return 0;
+    prepare(0x104);req[8]=width;req[9]=height;req[10]=1;
+    if(!send(48,0x1100))return 0;
+    if(!shown){shown=1;serial_print("VIDEO: VirtIO GPU resource transfer and flush completed.\r\n");}
+    return 1;
+}
+int virtio_gpu_init(void){
+    if(live||failed)return live;
+    for(unsigned i=0;i<pci_device_count();i++){const pci_device_t *d=pci_device_get(i);if(d->vendor_id==0x1af4&&d->device_id==0x1050){dev=d;break;}}
+    if(!dev||!memory_get_hhdm_offset())return 0;
+    pci_write_command(dev,(pci_read_command(dev)|2u|0x400u)&~4u);
+    if(!discover()){fail();return 0;}
+    dma=pmm_alloc_page();if(!dma){fail();return 0;}
+    uint64_t h=memory_get_hhdm_offset();
+    volatile uint8_t *page=(volatile uint8_t *)(h+dma);
+    for(unsigned i=0;i<4096;i++)page[i]=0;
+    desc=(volatile descriptor *)page;avail=(volatile uint16_t *)(page+128);
+    used_idx=(volatile uint16_t *)(page+258);used=(volatile uint32_t *)(page+260);
+    req=(volatile uint32_t *)(page+512);rsp=(volatile uint32_t *)(page+1024);
+    avail[0]=1;last=0;
+    w64(32,dma);w64(40,dma+128);w64(48,dma+256);w16(28,1);
+    pci_write_command(dev,pci_read_command(dev)|4u);common[20]=15;
+    prepare(0x100);if(!send(24,0x1101))return 0;
+    /* First scanout, fixed supported desktop size. */
+    if(!rsp[10]){fail();return 0;}
+    width=1280;height=720;
+    if(rsp[8]<width||rsp[9]<height){width=800;height=600;}
+    if(rsp[8]<width||rsp[9]<height){fail();return 0;}
+    unsigned bytes=width*height*4,pages=(bytes+4095)/4096;
+    pixels_phys=pmm_alloc_contiguous(pages);if(!pixels_phys){fail();return 0;}
+    volatile uint32_t *pixels=(volatile uint32_t *)(h+pixels_phys);
+    for(unsigned i=0;i<pages*1024;i++)pixels[i]=0;
+    prepare(0x101);req[6]=1;req[7]=2;req[8]=width;req[9]=height;
+    if(!send(40,0x1100))return 0; /* B8G8R8X8_UNORM */
+    prepare(0x106);req[6]=1;req[7]=1;req[8]=(uint32_t)pixels_phys;req[9]=pixels_phys>>32;req[10]=bytes;
+    if(!send(48,0x1100))return 0;
+    prepare(0x103);req[8]=width;req[9]=height;req[10]=0;req[11]=1;
+    if(!send(48,0x1100))return 0;
+    if(!framebuffer_set_rgb32(pixels,width,height)){fail();return 0;}
+    live=1;serial_print("VIDEO: VirtIO GPU 2D scanout ready.\r\n");return virtio_gpu_present();
+}
