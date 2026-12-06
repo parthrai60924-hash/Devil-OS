@@ -87,6 +87,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/dv_ted.o \
           build/kernel/dv_elf.o \
           build/kernel/scheduler.o \
+          build/kernel/smp_work.o \
           build/kernel/audio.o \
           build/kernel/mmio.o \
           build/kernel/xhci.o \
