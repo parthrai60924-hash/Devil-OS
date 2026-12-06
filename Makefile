@@ -40,6 +40,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_wpa3_link.o \
           build/kernel/wifi_pmf.o \
           build/kernel/wifi_p256_validate.o \
+          build/kernel/wifi_p256.o \
           build/kernel/wifi_aes.o \
           build/kernel/wifi_wpa2.o \
           build/kernel/random.o \

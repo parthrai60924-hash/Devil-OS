@@ -57,3 +57,6 @@ echo "Synthetic SAE EAPOL initial key exchange and IGTK installation tests passe
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-link-test.c kernel/wifi_wpa3_link.c kernel/wifi_link.c kernel/wifi_ccmp.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c kernel/random.c -o "$tmp/wpa3-link-test"
 "$tmp/wpa3-link-test"
 echo "Synthetic WPA3 protected link activation and authenticated disconnect tests passed."
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-p256-native-test.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c -lcrypto -o "$tmp/p256-native-test"
+"$tmp/p256-native-test"
+echo "Native P-256 scalar multiplication, point addition, decompression and order arithmetic reference tests passed."
