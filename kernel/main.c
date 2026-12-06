@@ -12,6 +12,7 @@
 #include "interrupts.h"
 #include "timer.h"
 #include "ata.h"
+#include "block_device.h"
 #include "scheduler.h"
 #include "boot_screen.h"
 #include "network.h"
@@ -72,16 +73,14 @@ static volatile struct limine_executable_cmdline_request boot_command_line = {
     .revision = 0
 };
 
-static int xhci_test_requested(void)
+static int boot_option(const char *option)
 {
-    static const char option[] = "xhci-test";
     const char *command = boot_command_line.response ? boot_command_line.response->cmdline : 0;
     if (!command)
         return 0;
-    for (unsigned i = 0; i < sizeof(option); i++)
-        if (command[i] != option[i])
-            return 0;
-    return 1;
+    unsigned i=0;
+    while(option[i] && command[i]==option[i]) i++;
+    return !option[i] && !command[i];
 }
 
 /* Give the artwork time to be seen, even if no timer ticks arrive. */
@@ -154,7 +153,10 @@ void kernel_main(void)
         if (temp < 0) { serial_write_char('-'); temp=-temp; }
         print_number((uint64_t)temp); serial_print(" C\r\n");
     }
-    xhci_init(xhci_test_requested());
+    xhci_init(boot_option("xhci-test"));
+    unsigned storage = boot_option("ahci-ro") ? BLOCK_AHCI_RO : boot_option("nvme-ro") ? BLOCK_NVME_RO : BLOCK_ATA;
+    block_device_select(storage);
+    if (storage != BLOCK_ATA) serial_print(block_device_present()?"STORAGE: read-only backend ready.\r\n":"STORAGE: requested backend unavailable.\r\n");
     network_init();
     audio_init();
     vga_init();

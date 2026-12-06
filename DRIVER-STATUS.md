@@ -1,7 +1,7 @@
 # Driver upgrade status
 RTL8139: polling TX/RX and DHCP integration; prior CI compiled/linked. Functional test outstanding.
 VirtIO net: transitional legacy split queues, polling TX/RX and DHCP integration. Modern PCI transport not supported.
-AHCI and NVMe: parameterized read-only 512-byte sector APIs, not VFS integration; no write path.
+AHCI and NVMe: explicit boot-menu read-only VFS backends with capacity discovery and existing DVFS snapshot validation. No writes, no hotplug or arbitrary filesystem formats. VM testing pending.
 USB HID boot: configuration endpoint parser, keyboard translation and mouse event bridge connected to existing polling desktop. Experimental xHCI direct USB2 root-port reset, slot/address, EP0 control, endpoint configuration and interrupt-IN polling implemented in USB Test boot entry. One directly attached keyboard OR mouse; no hubs, SuperSpeed, hotplug re-enumeration or arbitrary HID. Not yet hardware tested. EHCI transfer delivery remains missing.
 SMBus: explicit read-byte API on Intel ICH9/10 when BIOS already enabled host access. Not automatically probed or exercised; no broad device protocol support.
 Thermal: Intel DTS acquisition through exact-instruction GP fixup, capability checks and serial reporting added; no hardware verification. CPU power: read-only APERF/MPERF counters and opt-in idle helper; no governor, frequency or voltage writes. EHCI: read-only port inventory; no transfer engine.

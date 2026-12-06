@@ -32,6 +32,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/shell.o \
           build/kernel/vfs.o \
           build/kernel/ata.o \
+          build/kernel/block_device.o \
           build/kernel/interrupts.o \
           build/kernel/interrupts_asm.o \
           build/kernel/timer.o \

@@ -17,4 +17,7 @@ int ata_nvme_test(uint32_t *checksum);
 int ata_ahci_read_sector(uint32_t lba, uint16_t *buffer);
 int ata_nvme_read_sector(uint32_t lba, uint16_t *buffer);
 
+int ata_ahci_capacity(uint64_t *size);
+int ata_nvme_capacity(uint64_t *size);
+
 #endif

@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "vfs.h"
 #include "ata.h"
+#include "block_device.h"
 #include "gui.h"
 
 #define VFS_MAX_NODES VFS_DIRECTORY_LIMIT
@@ -51,23 +52,27 @@ static uint32_t fs_checksum(const uint8_t *data, uint32_t size)
 
 static uint32_t fs_sector_base(int slot)
 {
-    return ata_get_sector_count() - FS_TOTAL_SECTORS
+    return block_device_capacity() - FS_TOTAL_SECTORS
          + ((uint32_t)slot * FS_SLOT_SECTORS);
 }
 
 static int text_equal(const char *a, const char *b);
 
+static int fs_bounded_name_equal(const char *a,const char *b) {
+    for(unsigned i=0;i<VFS_NAME_SIZE;i++) { if(a[i]!=b[i])return 0; if(!a[i])return 1; } return 0;
+}
+
 static int fs_read_slot(int slot, uint32_t *generation)
 {
-    if (!ata_is_present() ||
-        ata_get_sector_count() < FS_TOTAL_SECTORS)
+    if (!block_device_present() ||
+        block_device_capacity() < FS_TOTAL_SECTORS)
         return 0;
 
     uint16_t sector[256];
 
     uint32_t base = fs_sector_base(slot);
 
-    if (!ata_read_sector(base, sector))
+    if (!block_device_read(base, sector))
         return 0;
 
     uint32_t *header = (uint32_t *)sector;
@@ -86,7 +91,7 @@ static int fs_read_slot(int slot, uint32_t *generation)
     uint32_t copied = 0;
 
     for (uint32_t i = 0; i < sectors; i++) {
-        if (!ata_read_sector(base + 1U + i, sector))
+        if (!block_device_read(base + 1U + i, sector))
             return 0;
 
         uint32_t remaining = sizeof(nodes) - copied;
@@ -115,6 +120,7 @@ static int fs_read_slot(int slot, uint32_t *generation)
         return 0;
 
     for (uint32_t i = 1; i < VFS_MAX_NODES; i++) {
+        if (loaded[i].used != 0 && loaded[i].used != 1) return 0;
         if (!loaded[i].used)
             continue;
 
@@ -154,10 +160,15 @@ static int fs_read_slot(int slot, uint32_t *generation)
             text_equal(loaded[i].name, "/"))
             return 0;
 
+        int parent=loaded[i].parent;
+        for(unsigned depth=0;parent!=0;depth++) {
+            if(depth>=VFS_MAX_NODES || parent<0 || parent>=VFS_MAX_NODES || !loaded[parent].used || !loaded[parent].directory) return 0;
+            parent=loaded[parent].parent;
+        }
         for (uint32_t j = i + 1; j < VFS_MAX_NODES; j++) {
             if (loaded[j].used &&
                 loaded[j].parent == loaded[i].parent &&
-                text_equal(loaded[j].name, loaded[i].name))
+                fs_bounded_name_equal(loaded[j].name, loaded[i].name))
                 return 0;
         }
     }
@@ -204,16 +215,17 @@ static void fs_load_disk(void)
         fs_generation = best_generation;
         current_directory = 0;
 
-        gui_console_add_line("FILESYSTEM: DISK DATA LOADED");
+        gui_console_add_line(block_device_read_only() ? "FILESYSTEM: READ-ONLY SNAPSHOT LOADED" : "FILESYSTEM: DISK DATA LOADED");
     } else {
-        gui_console_add_line("FILESYSTEM: NEW DISK STORAGE");
+        gui_console_add_line(block_device_read_only() ? "FILESYSTEM: NO VALID SNAPSHOT - MEMORY ONLY" : "FILESYSTEM: NEW DISK STORAGE");
     }
 }
 
 static int vfs_save_disk(void)
 {
-    if (!ata_is_present() ||
-        ata_get_sector_count() < FS_TOTAL_SECTORS)
+    if (block_device_read_only()) return 0;
+    if (!block_device_present() ||
+        block_device_capacity() < FS_TOTAL_SECTORS)
         return 0;
 
     fs_copy_bytes(
@@ -243,7 +255,7 @@ static int vfs_save_disk(void)
 
         fs_copy_bytes(bytes, fs_payload + copied, amount);
 
-        if (!ata_write_sector(base + 1U + i, sector))
+        if (!block_device_write(base + 1U + i, sector))
             return 0;
 
         copied += amount;
@@ -260,7 +272,7 @@ static int vfs_save_disk(void)
     header[3] = sizeof(nodes);
     header[4] = fs_checksum(fs_payload, sizeof(nodes));
 
-    if (!ata_write_sector(base, sector))
+    if (!block_device_write(base, sector))
         return 0;
 
     fs_generation++;
