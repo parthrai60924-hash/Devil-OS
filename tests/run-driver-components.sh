@@ -149,3 +149,7 @@ echo "AP preemptive scheduler frame, rotation and retirement tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/smp-migrate-test.c kernel/smp_migrate.c -o "$tmp/smp-migrate-test"
 "$tmp/smp-migrate-test"
 echo "SMP migration ownership and retired stack tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-ap-restart-test.c kernel/acpi_ap_restart.c kernel/acpi_s3.c kernel/acpi_s3_wake.S -o "$tmp/acpi-ap-restart-test"
+"$tmp/acpi-ap-restart-test"
+echo "AP restart trampoline and fail-closed recovery sequencing tests passed."
