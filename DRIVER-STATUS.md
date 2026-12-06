@@ -81,3 +81,5 @@ GPU3D: added native VirGL render target clear and fenced transfer-from-host pixe
 
 
 xHCI follow-up: root/hub hotplug polling, Disable Slot before DMA release, endpoint STALL reset and dequeue recovery, separate input-source state, bounded interrupt and single-packet isochronous transfers, and SuperSpeed BOT read-only INQUIRY smoke. Local host tests passed. Earlier run 47626554413 passed the build and keyboard/mouse regressions; expanded QEMU cases await verification. No claim of complete USB or physical compatibility.
+
+GPU3D: run 47627054068 build completed successfully with mock GPU protocol tests. A separate strict VirGL CI job now installs QEMU GTK/OpenGL and software Mesa, runs the offscreen two-color readback boot test under Xvfb, and requires its guest pixel-verification marker. This is not proof of physical GPU acceleration or shader support; actual job result is pending.
