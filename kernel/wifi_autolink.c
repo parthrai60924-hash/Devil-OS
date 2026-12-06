@@ -50,3 +50,87 @@ int wifi_autolink_connect(wifi_autolink *a,const ar9285_init_config *c,
     }
     return 1;
 }
+
+#include "wifi_crypto.h"
+static int discovery_equal(const uint8_t *a,const uint8_t *b,size_t n){
+    unsigned d=0;while(n--)d|=*a++^*b++;return !d;
+}
+static int discovery_quiet(wifi_discovery *d){
+    if((d->link.running||d->link.attached)&&!wifi_autolink_stop(&d->link))goto fault;
+    if(d->radio&&!ar9285_transport_stop(d->radio))goto fault;
+    d->scan=(wifi_transport){0};return 1;
+fault:
+    d->state=WIFI_DISCOVERY_FAULT;return 0;
+}
+int wifi_discovery_stop(wifi_discovery *d){
+    if(!d||!discovery_quiet(d))return 0;
+    wifi_secure_zero(d,sizeof *d);return 1;
+}
+int wifi_discovery_start(wifi_discovery *d,wifi_channel_config config,void *ctx,
+    const uint8_t mac[6],const uint8_t *ssid,size_t sn,unsigned h2e,
+    const uint8_t *pw,size_t pn){
+    if(!d||d->state!=WIFI_DISCOVERY_OFF||!config||!mac||!ssid||!sn||sn>32||
+       !pw||!pn||pn>63||h2e>1||(mac[0]&1))return 0;
+    unsigned v=0;for(unsigned i=0;i<6;i++)v|=mac[i];if(!v)return 0;
+    wifi_secure_zero(d,sizeof *d);d->config=config;d->ctx=ctx;
+    for(unsigned i=0;i<6;i++)d->mac[i]=mac[i];
+    for(size_t i=0;i<sn;i++)d->ssid[i]=ssid[i];
+    d->ssid_len=sn;d->password=pw;d->password_len=pn;d->h2e=h2e;
+    d->state=WIFI_DISCOVERY_NEXT;return 1;
+}
+void wifi_discovery_poll(wifi_discovery *d,uint64_t now){
+    if(!d)return;
+    switch(d->state){
+    case WIFI_DISCOVERY_LINK:
+        wifi_autolink_poll(&d->link,now);
+        if(d->link.running)return;
+        if(!discovery_quiet(d))return;
+        d->state=WIFI_DISCOVERY_NEXT;return;
+    case WIFI_DISCOVERY_WAIT:
+        if(now<d->deadline)return;
+        d->channel=0;d->state=WIFI_DISCOVERY_NEXT;return;
+    case WIFI_DISCOVERY_NEXT:
+        if(!discovery_quiet(d))return;
+        while(++d->channel<=13){
+            const ar9285_init_config *c=d->config(d->ctx,d->channel);
+            unsigned bit=1u<<(d->channel-1);
+            if(!c||!c->transport||!c->transport->engine||!c->policy||!c->legacy||
+               c->legacy->channel!=d->channel||
+               !(c->policy->board_channels&c->policy->local_channels&bit)||
+               (c->policy->passive_channels&bit))continue;
+            if(d->radio&&d->radio!=c->transport){d->state=WIFI_DISCOVERY_FAULT;return;}
+            d->radio=c->transport;
+            if(!ar9285_switch_channel(c,d->channel,&d->result,&d->scan)){
+                if(!discovery_quiet(d))return;
+                continue;
+            }
+            d->deadline=now+350;d->state=WIFI_DISCOVERY_LISTEN;return;
+        }
+        d->state=WIFI_DISCOVERY_WAIT;d->deadline=now+1000;return;
+    case WIFI_DISCOVERY_LISTEN:
+        if(!d->radio->active||now>=d->deadline){
+            if(discovery_quiet(d))d->state=WIFI_DISCOVERY_NEXT;
+            return;
+        }
+        for(unsigned i=0;i<32;i++){
+            size_t n=d->scan.rx(d->scan.ctx,d->frame,sizeof d->frame);
+            if(!n||n>sizeof d->frame)break;
+            wifi_bss b;
+            if(!wifi_parse_beacon(d->frame,n,&b)||b.channel!=d->channel||
+               b.ssid_length!=d->ssid_len||!discovery_equal((const uint8_t *)b.ssid,d->ssid,d->ssid_len)||
+               !b.privacy||!b.sae_advertised||!b.pmf_required||!b.pmf_capable)continue;
+            /* Already calibrated on this channel; transfer transport ownership
+             * to the manager rather than reset the radio again. */
+            d->link.radio=d->radio;d->link.running=1;d->link.attached=0;
+            if(wifi_mgr_start(&d->link.manager,&d->scan,d->mac,d->frame,n,
+                d->h2e,d->password,d->password_len,now)){
+                d->scan=(wifi_transport){0};
+                d->state=WIFI_DISCOVERY_LINK;return;
+            }
+            if(discovery_quiet(d))d->state=WIFI_DISCOVERY_NEXT;
+            return;
+        }
+        return;
+    default:return;
+    }
+}
