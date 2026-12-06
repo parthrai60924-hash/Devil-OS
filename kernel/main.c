@@ -23,6 +23,7 @@
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
+#include "ar9285.h"
 #include "cpu_power.h"
 
 __attribute__((used, section(".requests_start")))
@@ -149,6 +150,7 @@ void kernel_main(void)
         serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
 
     platform_acpi_init();
+    if(boot_option("ar9285-probe"))ar9285_probe();
     if(boot_option("power-test")) serial_print(cpu_enable_hwp_auto()?"CPU: Intel HWP autonomous policy active.\r\n":"CPU: Intel HWP autonomous policy unavailable.\r\n");
     if (ehci_probe()) serial_print("USB: EHCI root port inventory available.\r\n");
     if(boot_option("ehci-test"))ehci_descriptor_test();

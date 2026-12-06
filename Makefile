@@ -29,6 +29,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/wifi_scan.o \
+          build/kernel/ar9285.o \
+          build/kernel/ar9285_eeprom.o \
           build/kernel/wifi_crypto.o \
           build/kernel/wifi_aes.o \
           build/kernel/wifi_wpa2.o \

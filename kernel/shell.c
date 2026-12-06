@@ -16,6 +16,7 @@
 #include "pci.h"
 #include "xhci.h"
 #include "network.h"
+#include "ar9285.h"
 #include "audio.h"
 #include "battery.h"
 
@@ -715,6 +716,7 @@ static void execute_command(void)
         }
         gui_console_add_line(found?"WIRELESS CANDIDATE - RADIO DRIVER NOT AVAILABLE":"NO PCI WIRELESS CANDIDATE");
         gui_console_add_line("802.11 STATION AND WPA2 KEY COMPONENTS AVAILABLE");
+        gui_console_add_line(ar9285_status());
         gui_console_add_line("NO LIVE WIRELESS CONNECTION SUPPORT");
     }
     else if (command_is("DHCP") || command_is("dhcp")) {
