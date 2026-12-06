@@ -13,6 +13,7 @@
 #include "timer.h"
 #include "ata.h"
 #include "block_device.h"
+#include "vfs.h"
 #include "scheduler.h"
 #include "boot_screen.h"
 #include "network.h"
@@ -158,9 +159,9 @@ void kernel_main(void)
         print_number((uint64_t)temp); serial_print(" C\r\n");
     }
     xhci_init(boot_option("xhci-test"));
-    unsigned storage = boot_option("ahci-ro") ? BLOCK_AHCI_RO : boot_option("nvme-ro") ? BLOCK_NVME_RO : BLOCK_ATA;
+    unsigned storage = boot_option("ahci-dvfs-test") ? BLOCK_AHCI_RW : boot_option("nvme-dvfs-test") ? BLOCK_NVME_RW : boot_option("ahci-ro") ? BLOCK_AHCI_RO : boot_option("nvme-ro") ? BLOCK_NVME_RO : BLOCK_ATA;
     block_device_select(storage);
-    if (storage != BLOCK_ATA) serial_print(block_device_present()?"STORAGE: read-only backend ready.\r\n":"STORAGE: requested backend unavailable.\r\n");
+    if (storage != BLOCK_ATA) serial_print(!block_device_present()?"STORAGE: requested backend unavailable.\r\n":block_device_read_only()?"STORAGE: read-only backend ready.\r\n":"STORAGE: marked DVFS writable backend ready.\r\n");
     if(storage!=BLOCK_ATA&&block_device_present()){
         uint16_t sector[256];static const char marker[]="DEVILTEST";
         if(block_device_read(0,sector)){
@@ -192,6 +193,14 @@ void kernel_main(void)
     if(boot_option("battery-test")) gui_enable_native_battery();
     gui_init();
     shell_init();
+    if(storage==BLOCK_AHCI_RW||storage==BLOCK_NVME_RW){
+        static const char data[]="DEVIL DVFS persistence test";
+        char readback[64];uint32_t size=0;
+        int ok=!block_device_read_only()&&vfs_write_file("/driver-test",data);
+        if(ok){vfs_init();ok=vfs_read_file("/driver-test",readback,sizeof(readback),&size)&&size==sizeof(data)-1;}
+        if(ok)for(unsigned i=0;i<sizeof(data);i++)if(readback[i]!=data[i])ok=0;
+        serial_print(ok?"STORAGE: DVFS persisted file reload passed.\r\n":"STORAGE: DVFS persistence failed or refused.\r\n");
+    }
     gui_load_preferences();
     boot_screen_progress(90);
     serial_print("BOOT: Keyboard, desktop state, shell and VFS initialized.\r\n");

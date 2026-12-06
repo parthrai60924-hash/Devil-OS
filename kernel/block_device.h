@@ -1,7 +1,7 @@
 #ifndef DEVIL_BLOCK_DEVICE_H
 #define DEVIL_BLOCK_DEVICE_H
 #include <stdint.h>
-enum { BLOCK_ATA=0,BLOCK_AHCI_RO=1,BLOCK_NVME_RO=2 };
+enum { BLOCK_ATA=0,BLOCK_AHCI_RO=1,BLOCK_NVME_RO=2,BLOCK_AHCI_RW=3,BLOCK_NVME_RW=4 };
 void block_device_select(unsigned);
 int block_device_present(void);
 int block_device_read_only(void);

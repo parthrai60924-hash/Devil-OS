@@ -5,8 +5,8 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | Driver | Implemented and verified scope | Remaining |
 |---|---|---|
 | xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | Multiple devices, hubs, hotplug, USB3, arbitrary HID |
-| EHCI | QEMU high-speed device descriptor; new control/configuration and BOT bulk read code awaiting tests | Periodic and split transfers, hubs, companion controllers, general USB stack |
-| AHCI / NVMe | QEMU sector read, marked disposable image write/flush/readback; read-only DVFS | General writable DVFS, persistent controller ownership, broader devices |
+| EHCI | QEMU high-speed device descriptor and BOT bulk read verified in strict run 47611732887 | Periodic and split transfers, hubs, companion controllers, general USB stack |
+| AHCI / NVMe | QEMU sector read, marked disposable image write/flush/readback; new opt-in writable DVFS on marked 64 MiB media awaiting persistence test | General writable DVFS on arbitrary disks, persistent controller ownership, broader devices |
 | RTL8139 / VirtIO net | QEMU DHCP | Wider hardware and modern VirtIO transport |
 | GPU | QEMU VirtIO 2D display | Actual 3D acceleration |
 | HDA | QEMU capture DMA (silent virtual source) | Real microphone, codec routing breadth |
@@ -18,4 +18,4 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | Touchpad | Opt-in Synaptics PS/2 absolute packets | I2C-HID, multitouch and physical verification |
 | Wi-Fi | Beacon parser and PCI inventory | Radio transport, association, WPA and networking |
 
-The new EHCI BOT test reads the synthetic DEVILTEST disk only, without write commands. No original or physical disk is attached to the test VM. CI no longer ignores failed driver test steps. The latest commit has not yet been verified; inspect the actual Actions logs. Universal, error-free hardware support is not claimed.
+The new EHCI BOT test reads the synthetic DEVILTEST disk only, without write commands. No original or physical disk is attached to the test VM. CI no longer ignores failed driver test steps. Strict run 47611732887 passed all 13 configured QEMU tests. New DVFS persistence tests require verification; inspect the actual Actions logs. Universal, error-free hardware support is not claimed.
