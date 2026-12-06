@@ -12,7 +12,8 @@ static aml_namespace aml;
 static int aml_ready;
 static unsigned types_a[4],types_b[4];
 static unsigned sleep_mask;
-static acpi_s1_config s1_config;
+static acpi_s1_config s1_config,s3_config;
+static uint64_t facs_address;
 static const aml_region_io *aml_io;
 static const uint8_t *cppc_pcct;
 static size_t cppc_pcct_size;
@@ -43,32 +44,55 @@ static uint16_t gas_io(const uint8_t *p,unsigned width){
     if(p[0]!=1||p[1]!=width||p[2]|| (p[3]&&p[3]!=(width==8?1:2)) || !address || address>0xffffu-(width/8-1))return 0;
     return (uint16_t)address;
 }
+static uint32_t event_block(const uint8_t *f,size_t size,unsigned legacy,unsigned extended){
+    if(size<extended+12||!le64(f+extended+4))return le32(f+legacy);
+    const uint8_t *gas=f+extended;
+    uint64_t base=le64(gas+4);
+    /* This backend uses separate 16-bit status and enable halves. */
+    if(gas[0]!=1||gas[1]!=32||gas[2]||
+       (gas[3]&&gas[3]!=2)||base>0xfffc)return UINT32_MAX;
+    return (uint32_t)base;
+}
 static uint16_t in16(uint16_t port){uint16_t v;__asm__ volatile("inw %w1,%0":"=a"(v):"Nd"(port));return v;}
 static void out16(uint16_t port,uint16_t v){__asm__ volatile("outw %0,%w1"::"a"(v),"Nd"(port):"memory");}
 static void out8(uint16_t port,uint8_t v){__asm__ volatile("outb %0,%w1"::"a"(v),"Nd"(port):"memory");}
 void acpi_power_configure(const uint8_t *f,size_t n,const uint8_t *d,size_t dn){
+    acpi_power_configure_tables(f,n,d,dn,0,0);
+}
+void acpi_power_configure_tables(const uint8_t *f,size_t n,const uint8_t *d,size_t dn,
+                                 const acpi_aml_block *ssdts,size_t count){
     pm1a=pm1b=reset_port=0;s5=reset_ok=0;aml_ready=0;aml_io=0;sleep_mask=0;s1_config.control_a=0;
-    if(d&&dn>36){aml_ready=aml_load(&aml,d+36,dn-36);if(aml_ready){
-        aml_bind_region_io(&aml,aml_io);
-        for(unsigned state=1;state<=3;state+=2)if(aml_sleep_types(&aml,state,&types_a[state],&types_b[state]))sleep_mask|=1u<<state;
-    }}
+    s3_config.control_a=0;facs_address=0;
+    if(d&&dn>=36&&count<=ACPI_MAX_SSDTS&&(!count||ssdts)){
+        aml_ready=aml_load(&aml,d+36,dn-36);
+        for(size_t i=0;aml_ready&&i<count;i++)
+            aml_ready=aml_load_table(&aml,ssdts[i].body,ssdts[i].length);
+        if(aml_ready){
+            for(unsigned state=1;state<=3;state+=2)
+                if(aml_sleep_types(&aml,state,&types_a[state],&types_b[state]))
+                    sleep_mask|=1u<<state;
+        }
+    }
     if(!f||n<116)return;
     unsigned flags=le32(f+112);
     if(n>=129&&(flags&(1u<<10))){
         reset_port=gas_io(f+116,8);reset_value=f[128];reset_ok=reset_port!=0;
     }
-    if((flags&(1u<<20))||!d||dn<=36||f[89]!=2)return;
+    if((flags&(1u<<20))||!d||dn<36||f[89]!=2)return;
     uint32_t a=le32(f+64),b=le32(f+68);
-    if(n>=196&&le64(f+176))pm1a=gas_io(f+172,16);
+    if(n>=184&&le64(f+176))pm1a=gas_io(f+172,16);
     else if(a&&a<=0xfffe)pm1a=(uint16_t)a;
     if(n>=196&&le64(f+188)) {pm1b=gas_io(f+184,16);if(!pm1b)return;}
     else if(b){if(b>0xfffe)return;pm1b=(uint16_t)b;}
     if(!pm1a)return;
-    /* Only legacy fixed-event I/O blocks with two 16-bit halves. */
-    uint32_t ea=le32(f+56),eb=le32(f+60);
-    if((sleep_mask&2)&&f[88]==4&&ea&&ea<=0xfffc&&eb<=0xfffc&&!!pm1b==!!eb&&
-       (n<160||!le64(f+152))&&(n<172||!le64(f+164))){
-        s1_config=(acpi_s1_config){pm1a,pm1b,(uint16_t)ea,(uint16_t)eb,types_a[1],types_b[1]};
+    uint32_t ea=event_block(f,n,56,148),eb=event_block(f,n,60,160);
+    if(f[88]==4&&ea&&ea<=0xfffc&&eb<=0xfffc&&!!pm1b==!!eb){
+        if(sleep_mask&(1u<<3)){
+            facs_address=n>=140?le64(f+132):0;
+            if(!facs_address)facs_address=le32(f+36);
+            s3_config=(acpi_s1_config){pm1a,pm1b,(uint16_t)ea,(uint16_t)eb,types_a[3],types_b[3]};
+        }
+        if(sleep_mask&2)s1_config=(acpi_s1_config){pm1a,pm1b,(uint16_t)ea,(uint16_t)eb,types_a[1],types_b[1]};
     }
     if(acpi_static_s5(d+36,dn-36,&sleep_a,&sleep_b))s5=1;
 }
@@ -106,6 +130,34 @@ int acpi_power_s1_available(void){return s1_config.control_a!=0;}
 static uint16_t pm_read(void *ctx,uint16_t p){(void)ctx;return in16(p);}
 static void pm_write(void *ctx,uint16_t p,uint16_t v){(void)ctx;out16(p,v);}
 static void pm_relax(void *ctx){(void)ctx;__asm__ volatile("pause");}
+static volatile uint8_t *firmware_facs(unsigned *size){
+    if(!facs_address||(facs_address&63))return 0;
+    volatile uint8_t *header=memory_acpi_nvs(facs_address,64);
+    if(!header||header[0]!='F'||header[1]!='A'||header[2]!='C'||header[3]!='S')return 0;
+    *size=(uint32_t)header[4]|(uint32_t)header[5]<<8|
+          (uint32_t)header[6]<<16|(uint32_t)header[7]<<24;
+    return *size>=64?memory_acpi_nvs(facs_address,*size):0;
+}
+int acpi_power_s3_prepare(acpi_s3_transaction *t,acpi_resume_registry *devices,
+                          void *page,size_t capacity,uint32_t physical,uint32_t cr3,
+                          uint64_t stack,uint64_t entry){
+    unsigned size;
+    volatile uint8_t *facs=firmware_facs(&size);
+    return facs&&acpi_s3_prepare(t,devices,facs,size,page,capacity,physical,cr3,stack,entry);
+}
+static void flush_bsp_caches(void *ctx){
+    (void)ctx;
+    __asm__ volatile("wbinvd":::"memory");
+}
+int acpi_power_s3_request(acpi_s3_transaction *t){
+    unsigned size;
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0":"=r"(flags));
+    if(!t||(flags&(1u<<9))||!s3_config.control_a||!t->facs||
+       t->facs!=firmware_facs(&size)||t->facs_size!=size)return 0;
+    const acpi_pm_io io={0,pm_read,pm_write,pm_relax};
+    return acpi_s3_request(t,&s3_config,&io,flush_bsp_caches);
+}
 int acpi_power_s1_enter(void){
     if(!acpi_power_s1_available()||!cpu_policy_begin())return 0;
     cpu_power_saved_policy saved;

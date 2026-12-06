@@ -19,6 +19,8 @@ typedef struct { unsigned count; const aml_region_io *io; aml_object objects[AML
 /* Bind only after successful load; caller owns callbacks and authorization. */
 void aml_bind_region_io(aml_namespace *,const aml_region_io *);
 int aml_load(aml_namespace *,const uint8_t *,size_t);
+/* Append a boot definition block. Its bytes must remain mapped. */
+int aml_load_table(aml_namespace *,const uint8_t *,size_t);
 int aml_eval(const aml_namespace *,const char name[4],const uint64_t *,unsigned,aml_value *);
 /* segments is count consecutive 4-byte NameSegs (no dots). */
 int aml_eval_path(const aml_namespace *,const char *,unsigned,const uint64_t *,unsigned,aml_value *);

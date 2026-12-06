@@ -6,7 +6,11 @@
 
 int cpu_power_policy_save(cpu_power_saved_policy *saved){(void)saved;return 0;}
 int cpu_power_policy_restore(const cpu_power_saved_policy *saved){(void)saved;return 0;}
-volatile void *memory_acpi_nvs(uint64_t physical,unsigned bytes){(void)physical;(void)bytes;return 0;}
+static uint8_t facs[64]={'F','A','C','S',64};
+volatile void *memory_acpi_nvs(uint64_t physical,unsigned bytes){
+    return physical==0x80000&&bytes<=sizeof(facs)?facs:0;
+}
+static int device_ok(void *ctx){(void)ctx;return 1;}
 uint64_t timer_monotonic_ticks(void){return 0;}
 
 static const uint8_t aml[]={
@@ -65,5 +69,25 @@ int main(void){
     f.count=0;f.allow=0;
     assert(acpi_power_sleep(1,&ops)==ACPI_SLEEP_FAILED);
     assert(f.count==2&&f.events[0]==6&&f.events[1]==7);
+    uint8_t extended_fadt[196]={0};
+    extended_fadt[89]=2;extended_fadt[88]=4;
+    extended_fadt[65]=2;
+    extended_fadt[148]=1;extended_fadt[149]=32;extended_fadt[153]=1;
+    extended_fadt[134]=8; /* X_FIRMWARE_CTRL = 0x80000 */
+    const uint8_t s3[]={8,'_','S','3','_',0x12,4,2,1,0};
+    const acpi_aml_block extra={s3,sizeof(s3)};
+    acpi_power_configure_tables(extended_fadt,sizeof(extended_fadt),dsdt,sizeof(dsdt),&extra,1);
+    assert(acpi_power_sleep_type(3,&type_a,&type_b)&&type_a==1&&type_b==0);
+    acpi_s3_transaction transaction={0};
+    acpi_resume_registry registry={0};
+    uint8_t page[4096];
+    assert(acpi_resume_add(&registry,(acpi_resume_device){0,device_ok,device_ok}));
+    assert(acpi_power_s3_prepare(&transaction,&registry,page,sizeof(page),0x8000,0x100000,0x20000,0x30000));
+    assert(transaction.facs==facs&&transaction.saved.armed&&registry.asleep==1);
+    assert(acpi_s3_finish(&transaction));
+    const acpi_aml_block duplicates[]={extra,extra};
+    acpi_power_configure_tables(extended_fadt,sizeof(extended_fadt),dsdt,sizeof(dsdt),duplicates,2);
+    assert(!acpi_power_aml_available()&&!acpi_power_sleep_type(3,&type_a,&type_b));
+    assert(!acpi_power_s3_prepare(&transaction,&registry,page,sizeof(page),0x8000,0x100000,0x20000,0x30000));
     puts("ACPI firmware hooks and platform policy save/restore/retry tests passed.");
 }

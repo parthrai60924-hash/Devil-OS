@@ -11,8 +11,8 @@ static uint64_t mock_status_address;
 static int mock_status_pending;
 static const uint8_t alt_config[]={
     9,2,34,0,1,1,0,0x80,50,
-    9,4,0,0,0,0xff,0,0,0,
-    9,4,0,1,1,0xff,0,0,0,
+    9,4,3,0,0,0xff,0,0,0,
+    9,4,3,1,1,7,1,1,0,
     7,5,1,2,0,2,0
 };
 uint64_t memory_get_hhdm_offset(void){return (uint64_t)(uintptr_t)test_pages-TEST_DMA_BASE;}
@@ -40,13 +40,27 @@ static void mock_usb_progress(void){
         unsigned setup_index=(p->ring.next+15-length_trbs)%15;
         volatile uint32_t *setup=p->ring.p+setup_index*4;
         uint64_t request=(uint64_t)setup[0]|((uint64_t)setup[1]<<32);
+        unsigned remain=0;
         unsigned req=(request>>8)&255,value=(request>>16)&65535,len=request>>48;
         if(req==6&&value==0x200){
             assert(len<=sizeof(alt_config));
             for(unsigned i=0;i<len;i++)devices[1].buffer[i]=alt_config[i];
+        }else if((request&255)==0xa1){
+            unsigned index=(request>>32)&65535;
+            assert(value==0);
+            if(req==0){
+                const uint8_t identity[]={0,5,'A','B','C'};
+                assert(index==0x301);
+                unsigned sent=len<sizeof(identity)?len:sizeof(identity);
+                for(unsigned i=0;i<sent;i++)devices[1].buffer[i]=identity[i];
+                remain=len-sent;
+            }else{
+                assert(req==1&&index==3&&len==1);
+                devices[1].buffer[0]=0x18;
+            }
         }
         if(len){
-            mock_event(p->ring.phys+16*((setup_index+1)%15),32,1,1,13,0);
+            mock_event(p->ring.phys+16*((setup_index+1)%15),32,1,1,13,remain);
             mock_status_address=p->ring.phys+16*((setup_index+2)%15);mock_status_pending=1;
         }else{
             mock_event(p->ring.phys+16*((setup_index+1)%15),32,1,1,1,0);mock_phase++;
@@ -143,17 +157,27 @@ int main(void){
     host_failed=0;events=ev;event_phys=0xa000;event_next=0;event_cycle=1;
     for(unsigned i=0;i<RING_SIZE*4;i++)ev[i]=0;
     erdp_base=erdp;commands=(trb_ring){rings[0],0x1000,0,1};ring_link(&commands);
-    usb_slot *d=&devices[1];d->slot=1;d->active=1;d->speed=3;d->configuration=1;d->interface_seen[0]=1;
+    usb_slot *d=&devices[1];d->slot=1;d->active=1;d->speed=3;d->configuration=1;d->interface_seen[3]=1;
     assert(alloc_dma(&d->input_phys,&d->input));assert(alloc_dma(&d->output_phys,&d->output));
     volatile uint32_t *control_buffer;assert(alloc_dma(&d->control_phys,&control_buffer));d->buffer=(volatile uint8_t *)control_buffer;
     assert(new_ring(&d->ep[1].ring));context_words=8;doorbells=db;
     mock_usb=1;mock_phase=0;
-    assert(xhci_set_interface(1,0,1));
-    assert(d->interface_alt[0]==1&&d->ep[2].packet==512&&d->ep[2].kind==2&&d->ep[2].alternate==1);
+    assert(xhci_set_interface(1,3,1));
+    assert(d->interface_alt[3]==1&&d->ep[2].packet==512&&d->ep[2].kind==2&&d->ep[2].alternate==1);
     assert((ictx(d,0)[1]&5u)==5u&&((ictx(d,1)[0]>>27)&31u)==2);
-    mock_phase=0;assert(!xhci_set_interface(1,0,7)); /* absent alternate setting */
-    mock_phase=0;assert(xhci_set_interface(1,0,0));
-    assert(d->interface_alt[0]==0&&!d->ep[2].packet&&((ictx(d,1)[0]>>27)&31u)==1);
+    unsigned out_addr,in_addr;
+    assert(xhci_printer_endpoints(1,3,&out_addr,&in_addr)&&out_addr==1&&in_addr==0);
+    assert(!xhci_printer_endpoints(1,0,0,0));
+    char identity[16];
+    mock_phase=0;assert(xhci_printer_device_id(1,3,identity,sizeof(identity)));
+    assert(identity[0]=='A'&&identity[1]=='B'&&identity[2]=='C'&&!identity[3]);
+    mock_phase=0;assert(!xhci_printer_device_id(1,3,identity,3));
+    uint8_t status=0;
+    mock_phase=0;assert(xhci_printer_status(1,3,&status)&&status==0x18);
+    mock_phase=0;assert(!xhci_set_interface(1,3,7)); /* absent alternate setting */
+    mock_phase=0;assert(xhci_set_interface(1,3,0));
+    assert(d->interface_alt[3]==0&&!d->ep[2].packet&&((ictx(d,1)[0]>>27)&31u)==1);
+    assert(!xhci_printer_endpoints(1,3,0,0));
     mock_usb=0;
     return 0;
 }

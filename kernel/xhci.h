@@ -21,6 +21,12 @@ int xhci_interrupt_transfer(unsigned slot,unsigned endpoint_address,void *data,u
 /* Single packet per service interval, no streams or continuous scheduling. */
 int xhci_isochronous_transfer(unsigned slot,unsigned endpoint_address,void *data,unsigned length,unsigned *actual);
 
+/* Raw printer protocols 1 and 2. Pass the returned USB addresses to
+ * xhci_bulk_transfer; a unidirectional printer has no IN address. */
+int xhci_printer_endpoints(unsigned slot,unsigned iface,unsigned *out,unsigned *in);
+int xhci_printer_device_id(unsigned slot,unsigned iface,char *id,unsigned capacity);
+int xhci_printer_status(unsigned slot,unsigned iface,uint8_t *status);
+
 /* Read-only Full/High/SuperSpeed BOT LUN0, 512-byte sectors; caller supplies 512 bytes. */
 int xhci_storage_capacity(unsigned slot,uint32_t *last_lba);
 /* 1–8 sectors, caller supplies count * 512 bytes. */

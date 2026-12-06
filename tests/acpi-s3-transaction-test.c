@@ -9,6 +9,16 @@ static unsigned seq[32],count,fail_suspend,fail_resume;
 static int suspend_dev(void *p){unsigned id=*(unsigned *)p;seq[count++]=id;return id!=fail_suspend;}
 static int resume_dev(void *p){unsigned id=*(unsigned *)p;seq[count++]=id+10;return id!=fail_resume;}
 static int prepare(void){return acpi_s3_prepare(&t,&r,facs,sizeof facs,code,sizeof code,0x8000,0x100000,0xffff800000010000ull,0xffffffff80001000ull);}
+static unsigned writes,addresses[8],values[8];
+static uint16_t read_pm(void *ctx,uint16_t port){
+    (void)ctx;
+    return port==0x104?1:0;
+}
+static void write_pm(void *ctx,uint16_t port,uint16_t value){
+    (void)ctx;assert(writes<8);
+    addresses[writes]=port;values[writes++]=value;
+}
+static void flush(void *ctx){(void)ctx;assert(t.issued);write_pm(0,0,0);}
 static uint8_t ap_page[4096];
 static acpi_ap_restart_state ap_state;
 static uint64_t clock_us;
@@ -33,6 +43,19 @@ int main(void){
     facs[0]='F';assert(prepare());facs[0]='X';
     assert(!acpi_s3_finish(&t)&&t.saved.armed&&r.asleep==3);
     facs[0]='F';assert(acpi_s3_finish(&t)&&!r.asleep);
+    acpi_s1_config regs={0x104,0x204,0x100,0x200,5,6};
+    acpi_pm_io io={0,read_pm,write_pm,0};
+    assert(!acpi_s3_request(&t,&regs,&io,flush));
+    assert(prepare());
+    regs.control_a=0x101;
+    assert(!acpi_s3_request(&t,&regs,&io,flush)&&!writes);
+    regs.control_a=0x104;
+    assert(acpi_s3_request(&t,&regs,&io,flush)&&t.issued);
+    unsigned ports[]={0x100,0x200,0x104,0x204,0,0x104,0x204};
+    unsigned data[]={0x8000,0x8000,0x1401,0x1800,0,0x3401,0x3800};
+    assert(writes==7&&!memcmp(addresses,ports,sizeof(ports))&&!memcmp(values,data,sizeof(data)));
+    assert(!acpi_s3_request(&t,&regs,&io,flush)&&!acpi_s3_finish(&t)&&t.saved.armed);
+    assert(acpi_s3_finish_after_wake(&t)&&!t.prepared&&!r.asleep&&!acpi_s3_finish_after_wake(&t));
     count=0;assert(prepare());
     const acpi_ap_restart_target ap={2,ap_page,0x9000,0x100000,0xffff800000020000ull,0xffffffff80002000ull};
     const acpi_ap_restart_ops ap_ops={0,stopped,launch,online,now,relax};

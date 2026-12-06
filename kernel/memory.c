@@ -468,19 +468,30 @@ void platform_acpi_init(void)
     acpi_status = "ACPI ROOT VALIDATED";
     serial_print("ACPI: root table validated.\r\n");
 
+    const uint8_t *fadt=0, *dsdt=0;
+    acpi_aml_block ssdts[ACPI_MAX_SSDTS];
+    size_t ssdt_count=0;
     for (unsigned cursor = 36; cursor < length; cursor += stride) {
         uint64_t address = stride == 8 ? acpi_u64(root + cursor) : acpi_u32(root + cursor);
         const uint8_t *table = acpi_table(address);
-        if (!table)
+        if (!table) {
+            const uint8_t *signature=acpi_map(address,4);
+            if(signature&&acpi_signature(signature,"SSDT"))ssdt_count=ACPI_MAX_SSDTS+1;
             continue;
+        }
         unsigned size = acpi_u32(table + 4);
         if (!(acpi_flags & ACPI_FADT) && acpi_signature(table, "FACP") && size >= 116) {
             acpi_flags |= ACPI_FADT;
             uint64_t dsdt_addr=size>=148?acpi_u64(table+140):0;
             if(!dsdt_addr)dsdt_addr=acpi_u32(table+40);
-            const uint8_t *dsdt=acpi_table(dsdt_addr);
+            dsdt=acpi_table(dsdt_addr);
             if(dsdt&&!acpi_signature(dsdt,"DSDT"))dsdt=0;
-            acpi_power_configure(table,size,dsdt,dsdt?acpi_u32(dsdt+4):0);
+            fadt=table;
+        }
+        else if (acpi_signature(table,"SSDT")) {
+            if(ssdt_count<ACPI_MAX_SSDTS)
+                ssdts[ssdt_count]=(acpi_aml_block){table+36,size-36};
+            ssdt_count++;
         }
         else if (acpi_signature(table, "PCCT") && size >= 48)
             acpi_power_set_pcct(table,size);
@@ -489,6 +500,9 @@ void platform_acpi_init(void)
         else if (!(acpi_flags & ACPI_HPET) && acpi_signature(table, "HPET") && size >= 56)
             acpi_probe_hpet(table);
     }
+    if(fadt)
+        acpi_power_configure_tables(fadt,acpi_u32(fadt+4),dsdt,dsdt?acpi_u32(dsdt+4):0,
+                                    ssdts,ssdt_count);
 }
 
 const char *platform_acpi_line(unsigned index)

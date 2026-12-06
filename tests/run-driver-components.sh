@@ -81,7 +81,7 @@ echo "WPA3 group rekey and protected SA Query component tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-aml-sleep-test.c kernel/aml.c kernel/acpi_sleep.c -o "$tmp/acpi-aml-sleep-test"
 "$tmp/acpi-aml-sleep-test"
 
-clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-power-sleep-test.c kernel/acpi_power.c kernel/acpi_sleep.c kernel/acpi_s5.c kernel/aml.c kernel/acpi_cppc.c kernel/acpi_pcc.c -o "$tmp/acpi-power-sleep-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-power-sleep-test.c kernel/acpi_ap_restart.c kernel/acpi_s3_transaction.c kernel/acpi_resume.c kernel/acpi_s3.c kernel/acpi_s3_wake.S kernel/acpi_power.c kernel/acpi_sleep.c kernel/acpi_s5.c kernel/aml.c kernel/acpi_cppc.c kernel/acpi_pcc.c -o "$tmp/acpi-power-sleep-test"
 "$tmp/acpi-power-sleep-test"
 echo "ACPI optional _PTS/_WAK methods bracket mock sleep callbacks and fail closed."
 

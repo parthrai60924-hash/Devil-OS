@@ -340,13 +340,25 @@ static int load_terms(aml_namespace *ns,cursor *c,unsigned depth){
     }
     return 1;
 }
+int aml_load_table(aml_namespace *ns,const uint8_t *data,size_t len){
+    if(!ns||!data||len>65536||ns->count>AML_MAX_OBJECTS)return 0;
+    unsigned original_count=ns->count;
+    const aml_region_io *io=ns->io;
+    /* Declarations may evaluate expressions. Never permit firmware I/O
+     * while a table is still being validated. */
+    ns->io=0;
+    unsigned budget=65536;
+    cursor c={data,data+len,&budget,0};
+    int ok=load_terms(ns,&c,0);
+    if(!ok)ns->count=original_count;
+    ns->io=io;
+    return ok;
+}
 int aml_load(aml_namespace *ns,const uint8_t *data,size_t len){
     if(!ns)return 0;
-    ns->count=0;ns->io=0;
-    if(!data||len>65536)return 0;
-    unsigned budget=65536;cursor c={data,data+len,&budget,0};
-    if(load_terms(ns,&c,0))return 1;
-    ns->count=0;return 0;
+    ns->count=0;
+    ns->io=0;
+    return aml_load_table(ns,data,len);
 }
 /* Execution status: 0 error, 1 normal, 2 return, 3 break, 4 continue. */
 static int execute(const aml_namespace *ns,cursor *c,frame *f,unsigned depth,aml_value *out,unsigned loops){

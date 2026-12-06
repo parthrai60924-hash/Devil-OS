@@ -84,7 +84,7 @@ typedef struct {
 typedef struct {
     unsigned slot,root,speed,route,depth,parent,parent_port,hub,hub_ports,active,failed,configuration;
     uint16_t hub_seen;
-    uint8_t interface_seen[256],interface_alt[256];
+    uint8_t interface_seen[256],interface_alt[256],printer_protocol[256];
     uint64_t orphan_dma[64];unsigned orphan_count;
     unsigned bot_in,bot_out,bot_ready;
     uint32_t bot_last_lba,bot_tag;
@@ -269,6 +269,12 @@ static void delay_ticks(unsigned ticks){
 static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,unsigned parent,unsigned port);
 static int probe_bot(usb_slot *d,unsigned out,unsigned in);
 static int bot_fixture_write_test(usb_slot *d);
+/* USB printer subclass 1, unidirectional or bidirectional byte stream. */
+static uint8_t printer_protocol(const volatile uint8_t *interface){
+    if(interface[5]!=7||interface[6]!=1)return 0;
+    uint8_t protocol=interface[7];
+    return (protocol==1||protocol==2)&&interface[4]==protocol?protocol:0;
+}
 static int scan_hub_ports(usb_slot *d){
     for(unsigned p=1;p<=d->hub_ports&&!host_failed;p++){
         unsigned s=0,change=0;
@@ -348,7 +354,11 @@ static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,
         if(type==4){
             if(len<9)goto fail;
             iface=cfg[i+2];alternate=cfg[i+3];protocol=0;
-            if(!alternate){if(d->interface_seen[iface])goto fail;d->interface_seen[iface]=1;}
+            if(!alternate){
+                if(d->interface_seen[iface])goto fail;
+                d->interface_seen[iface]=1;
+                d->printer_protocol[iface]=printer_protocol(cfg+i);
+            }
             bot=!alternate&&cfg[i+5]==8&&cfg[i+6]==6&&cfg[i+7]==0x50;
             if(bot&&bot_iface==256)bot_iface=iface;
             if(cfg[i+3]==0&&cfg[i+5]==3&&cfg[i+6]==1&&(cfg[i+7]==1||cfg[i+7]==2))protocol=cfg[i+7];
@@ -485,7 +495,7 @@ static int read_configuration(usb_slot *d,volatile uint8_t **cfg,unsigned *total
 }
 /* Parse and allocate one alternate setting without changing the live slot. */
 static int build_alt_endpoints(usb_slot *d,unsigned wanted_iface,unsigned wanted_alt,
-                               endpoint *candidate,uint32_t *mask){
+                               endpoint *candidate,uint32_t *mask,uint8_t *printer){
     volatile uint8_t *cfg;unsigned total;
     if(!read_configuration(d,&cfg,&total))return 0;
     unsigned iface=256,alt=256,expected=0,found=0,count=0,bits=0;
@@ -495,7 +505,11 @@ static int build_alt_endpoints(usb_slot *d,unsigned wanted_iface,unsigned wanted
         if(type==4){
             if(len<9)return 0;
             iface=cfg[i+2];alt=cfg[i+3];
-            if(iface==wanted_iface&&alt==wanted_alt){if(found)return 0;found=1;expected=cfg[i+4];}
+            if(iface==wanted_iface&&alt==wanted_alt){
+                if(found)return 0;
+                found=1;expected=cfg[i+4];
+                *printer=printer_protocol(cfg+i);
+            }
         }else if(type==5&&found&&iface==wanted_iface&&alt==wanted_alt){
             if(len<7)return 0;
             unsigned address=cfg[i+2],kind=cfg[i+3]&3,number=address&15,in=address>>7;
@@ -550,7 +564,8 @@ int xhci_set_interface(unsigned slot,unsigned interface_number,unsigned alternat
         for(unsigned j=0;j<sizeof(endpoint);j++)p[j]=0;
     }
     uint32_t new_mask=0;
-    if(!build_alt_endpoints(d,interface_number,alternate_setting,candidate,&new_mask)){
+    uint8_t printer=0;
+    if(!build_alt_endpoints(d,interface_number,alternate_setting,candidate,&new_mask,&printer)){
         free_alt_candidates(d,candidate);return 0;
     }
     uint32_t drop_mask=0,preserve_mask=0;unsigned highest=1;
@@ -608,6 +623,7 @@ int xhci_set_interface(unsigned slot,unsigned interface_number,unsigned alternat
         d->failed=1;return 0;
     }
     d->interface_alt[interface_number]=(uint8_t)alternate_setting;
+    d->printer_protocol[interface_number]=printer;
     return 1;
 }
 /* A stall is different from a timeout: controller has completed the TD
@@ -660,6 +676,48 @@ int xhci_interrupt_transfer(unsigned slot,unsigned addr,void *data,unsigned leng
 }
 int xhci_isochronous_transfer(unsigned slot,unsigned addr,void *data,unsigned length,unsigned *actual){
     return transfer(slot,addr,data,length,actual,1);
+}
+int xhci_printer_endpoints(unsigned slot,unsigned iface,unsigned *out,unsigned *in){
+    if(!slot||slot>slot_limit||iface>255||host_failed)return 0;
+    usb_slot *d=&devices[slot];
+    unsigned protocol=d->printer_protocol[iface],bulk_out=0,bulk_in=0;
+    if(!d->active||d->failed||!protocol)return 0;
+    for(unsigned id=2;id<=MAX_ENDPOINTS;id++){
+        const endpoint *ep=&d->ep[id];
+        if(!ep->packet||ep->interface!=iface||ep->alternate!=d->interface_alt[iface])continue;
+        if(ep->kind!=2)return 0;
+        if(id&1){
+            if(bulk_in)return 0;
+            bulk_in=0x80|(id/2);
+        }else{
+            if(bulk_out)return 0;
+            bulk_out=id/2;
+        }
+    }
+    if(!bulk_out||((protocol==2)!=!!bulk_in))return 0;
+    if(out)*out=bulk_out;
+    if(in)*in=bulk_in;
+    return 1;
+}
+int xhci_printer_device_id(unsigned slot,unsigned iface,char *id,unsigned capacity){
+    if(!id||!capacity||!xhci_printer_endpoints(slot,iface,0,0))return 0;
+    usb_slot *d=&devices[slot];
+    unsigned actual;
+    /* Enumeration selects descriptor index zero. wIndex packs interface
+     * number in the high byte and the current alternate in the low byte. */
+    unsigned index=(iface<<8)|d->interface_alt[iface];
+    unsigned request=capacity>=4095?4096:capacity+1;
+    if(!control(d,0xa1,0,0,index,request,&actual)||actual<2)return 0;
+    unsigned length=((unsigned)d->buffer[0]<<8)|d->buffer[1];
+    if(length<2||length>actual||length-2>=capacity)return 0;
+    for(unsigned i=2;i<length;i++)id[i-2]=(char)d->buffer[i];
+    id[length-2]=0;
+    return 1;
+}
+int xhci_printer_status(unsigned slot,unsigned iface,uint8_t *status){
+    unsigned actual;
+    return status&&xhci_printer_endpoints(slot,iface,0,0)&&
+           xhci_control_transfer(slot,0xa1,1,0,iface,status,1,&actual)&&actual==1;
 }
 /* SCSI BOT, one LUN, exact-length commands. Failed commands quarantine
  * the interface; no automatic replay. Writes are restricted to a fixture. */

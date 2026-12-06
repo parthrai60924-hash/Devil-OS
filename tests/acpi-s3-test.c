@@ -12,6 +12,13 @@ int main(void){
     acpi_facs_saved saved={0};assert(!acpi_facs_arm(f,63,0x8000,&saved));assert(!acpi_facs_arm(f,64,0x8001,&saved));
     assert(acpi_facs_arm(f,64,0x8000,&saved));assert(get(f+12,4)==0x8000&&get(f+24,8)==0);assert(!acpi_facs_arm(f,64,0x9000,&saved));
     assert(acpi_facs_restore(f,64,&saved));assert(get(f+12,4)==0x34&&get(f+24,8)==0x56);
+    f[32]=2;f[36]=0x81;
+    assert(acpi_facs_arm(f,64,0x8000,&saved)&&f[36]==0x80);
+    f[36]|=4;
+    assert(acpi_facs_restore(f,64,&saved)&&f[36]==0x85);
+    f[32]=1;
+    assert(acpi_facs_arm(f,64,0x8000,&saved)&&f[36]==0x85);
+    assert(acpi_facs_restore(f,64,&saved));
     size_t n=acpi_s3_build(buf,sizeof(buf),0x8000,0x100000,0xffff800000010000ull,0xffffffff80001000ull);
     assert(n>64&&n<4096);assert(get(buf+OFF(acpi_wake_seg),2)==0x800);assert(get(buf+OFF(acpi_wake_cr3),4)==0x100000);
     assert(get(buf+OFF(acpi_wake_jump),4)==0x8000+OFF(acpi_wake_long));assert(get(buf+OFF(acpi_wake_gdtbase),4)==0x8000+OFF(acpi_wake_gdt));

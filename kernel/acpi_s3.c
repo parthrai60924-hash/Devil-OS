@@ -5,12 +5,18 @@ static int facs(const volatile uint8_t *p,size_t n){return p&&n>=64&&p[0]=='F'&&
 int acpi_facs_arm(volatile uint8_t *p,size_t n,uint32_t address,acpi_facs_saved *s){
     if(!s||s->armed||!facs(p,n)||address<0x1000||address>=0x100000||(address&15))return 0;
     s->legacy=(uint32_t)get(p+12,4);s->has_extended=p[32]>=1;s->extended=s->has_extended?get(p+24,8):0;
+    s->has_ospm_flags=p[32]>=2;
+    if(s->has_ospm_flags){
+        s->wake64=p[36]&1u;
+        p[36]&=(uint8_t)~1u; /* Request the real-mode entry used by our trampoline. */
+    }
     if(s->has_extended)set(p+24,8,0);
     set(p+12,4,address);__atomic_thread_fence(__ATOMIC_SEQ_CST);s->armed=1;return 1;
 }
 int acpi_facs_restore(volatile uint8_t *p,size_t n,acpi_facs_saved *s){
     if(!s||!s->armed||!facs(p,n))return 0;
     set(p+12,4,s->legacy);if(s->has_extended)set(p+24,8,s->extended);
+    if(s->has_ospm_flags)p[36]=(uint8_t)((p[36]&~1u)|s->wake64);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);s->armed=0;return 1;
 }
 extern const uint8_t acpi_wake_start[],acpi_wake_end[],acpi_wake_seg[],acpi_wake_gdtbase[],acpi_wake_gdt[],acpi_wake_jump[],acpi_wake_long[],acpi_wake_cr3[],acpi_wake_stack[],acpi_wake_entry[];

@@ -4,8 +4,14 @@
 #include <stddef.h>
 #include "acpi_sleep.h"
 #include "acpi_cppc.h"
+#include "acpi_s3_transaction.h"
 /* FADT and DSDT must already be mapped and checksum-validated. */
 void acpi_power_configure(const uint8_t *,size_t,const uint8_t *,size_t);
+typedef struct {const uint8_t *body;size_t length;} acpi_aml_block;
+enum {ACPI_MAX_SSDTS=64};
+/* SSDT bodies are checksum-validated and supplied in root table order. */
+void acpi_power_configure_tables(const uint8_t *,size_t,const uint8_t *,size_t,
+                                 const acpi_aml_block *,size_t);
 int acpi_power_s5_available(void);
 int acpi_power_reset_available(void);
 int acpi_power_shutdown(void);
@@ -17,6 +23,11 @@ int acpi_power_aml_available(void);
 void acpi_power_bind_aml_io(const aml_region_io *);
 int acpi_power_sleep_type(unsigned,unsigned *,unsigned *);
 int acpi_power_s1_available(void);
+/* Fixed-register BSP backend. The platform owns the retained low page,
+ * wake sources, CPU/APIC restore entry and device registry. */
+int acpi_power_s3_prepare(acpi_s3_transaction *,acpi_resume_registry *,
+                          void *,size_t,uint32_t,uint32_t,uint64_t,uint64_t);
+int acpi_power_s3_request(acpi_s3_transaction *);
 /* Requires platform-supplied quiescence, wake setup and restoration. */
 int acpi_power_s1_enter(void);
 int acpi_power_sleep(unsigned,const acpi_sleep_ops *);

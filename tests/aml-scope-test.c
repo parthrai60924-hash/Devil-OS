@@ -18,6 +18,13 @@ int main(void){
     assert(aml_eval_path(&ns,"_SB_DEV0ROOT",3,0,0,&v)&&v.item[0]==5);
     assert(aml_eval(&ns,"REF0",0,0,&v)&&v.item[0]==9);
     assert(!aml_eval_path(&ns,"_SB_DEV0",2,0,0,&v));
+    const uint8_t extra[]={0x10,0x0f,'_','S','B','_',0x08,'N','E','W','0',0x5c,'V','A','L','0'};
+    assert(aml_load_table(&ns,extra,sizeof(extra)));
+    assert(aml_eval_path(&ns,"_SB_NEW0",2,0,0,&v)&&v.item[0]==5);
+    const uint8_t broken[]={8,'T','E','M','P',1,8,'V','A','L','0',0};
+    unsigned original=ns.count;
+    assert(!aml_load_table(&ns,broken,sizeof(broken))&&ns.count==original);
+    assert(!aml_eval(&ns,"TEMP",0,0,&v)&&aml_eval(&ns,"REF0",0,0,&v)&&v.item[0]==9);
     assert(!aml_load(&ns,program,sizeof program-1)&&!ns.count);
     static const uint8_t escape[]={0x08,0x5e,'N','A','M','0',1};
     assert(!aml_load(&ns,escape,sizeof escape)&&!ns.count);
