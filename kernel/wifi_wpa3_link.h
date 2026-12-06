@@ -1,0 +1,11 @@
+#ifndef DEVIL_WIFI_WPA3_LINK_H
+#define DEVIL_WIFI_WPA3_LINK_H
+#include "wifi_wpa3.h"
+#include "wifi_link.h"
+typedef struct {wifi_link data;wifi_ccmp management;wifi_bip bip;unsigned active;} wifi_wpa3_link;
+/* Requires successful SAE and association, and confirmed M4 transmission.
+ * No physical transport or automatic connection is enabled. */
+int wifi_wpa3_link_activate(wifi_wpa3_link *,wifi_wpa3 *,int);
+void wifi_wpa3_link_clear(wifi_wpa3_link *);
+int wifi_wpa3_link_management(wifi_wpa3_link *,const uint8_t *,size_t);
+#endif

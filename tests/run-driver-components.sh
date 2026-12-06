@@ -54,3 +54,6 @@ echo "Host-only group-19 SAE commit/confirm exchange and wrong-password rejectio
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-test.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c kernel/random.c -o "$tmp/wpa3-test"
 "$tmp/wpa3-test"
 echo "Synthetic SAE EAPOL initial key exchange and IGTK installation tests passed."
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-wpa3-link-test.c kernel/wifi_wpa3_link.c kernel/wifi_link.c kernel/wifi_ccmp.c kernel/wifi_wpa3.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_sha256.c kernel/wifi_p256_validate.c kernel/wifi_crypto.c kernel/wifi_aes.c kernel/wifi_pmf.c kernel/random.c -o "$tmp/wpa3-link-test"
+"$tmp/wpa3-link-test"
+echo "Synthetic WPA3 protected link activation and authenticated disconnect tests passed."
