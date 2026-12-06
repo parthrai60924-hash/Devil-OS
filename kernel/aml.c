@@ -53,6 +53,28 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         else if(op-0x68u<f->argc)v->item[0]=f->arg[op-0x68];else return 0;
         return 1;
     }
+    if(op==0x80||op==0x92){
+        uint64_t a;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a))return 0;
+        v->item[0]=op==0x80?~a:(a?0:UINT64_MAX);
+        return op==0x92||target(c,f,v->item[0]);
+    }
+    if(op==0x90||op==0x91){
+        uint64_t a,b;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
+        v->item[0]=(op==0x90?(a&&b):(a||b))?UINT64_MAX:0;return 1;
+    }
+    if(op==0x78||op==0x85){
+        uint64_t a,b;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b)||!b)return 0;
+        if(op==0x78){if(!target(c,f,a%b)||!target(c,f,a/b))return 0;v->item[0]=a/b;}
+        else{v->item[0]=a%b;if(!target(c,f,v->item[0]))return 0;}return 1;
+    }
+    if(op==0x75||op==0x76){
+        uint8_t slot;if(!byte(c,&op)||!byte(c,&slot)||!f)return 0;
+        uint64_t *a=0;
+        if(slot>=0x60&&slot<=0x67)a=&f->local[slot-0x60];
+        else if(slot>=0x68&&slot-0x68u<f->argc)a=&f->arg[slot-0x68];
+        if(!a)return 0;
+        *a=op==0x75?*a+1:*a-1;v->item[0]=*a;return 1;
+    }
     if(op==0x72||op==0x74||op==0x77||op==0x79||op==0x7a||op==0x7b||op==0x7d||op==0x7f||op==0x93||op==0x94||op==0x95){
         uint64_t a,b,r;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
         switch(op){case 0x72:r=a+b;break;case 0x74:r=a-b;break;case 0x77:r=a*b;break;case 0x79:r=b<64?a<<b:0;break;case 0x7a:r=b<64?a>>b:0;break;case 0x7b:r=a&b;break;case 0x7d:r=a|b;break;case 0x7f:r=a^b;break;case 0x93:r=a==b?UINT64_MAX:0;break;case 0x94:r=a>b?UINT64_MAX:0;break;default:r=a<b?UINT64_MAX:0;break;}

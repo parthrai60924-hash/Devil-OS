@@ -74,3 +74,5 @@ Added narrow WPA3-only MAC station controller bridging strict beacon suite selec
 
 
 xHCI update: experimental per-slot state, boot-time root/hub enumeration, SuperSpeed endpoint companion parsing, control and bulk APIs (4 KiB bounded bounce buffers), separate HID endpoint rings, and host fixtures for ring wrap, event routing and bulk completion. QEMU regression/physical hardware validation pending. See USB-XHCI.md for supported limits and smoke commands.
+
+ACPI follow-up: ABI-preserved x86-64 continuation capture/restore and dependency-ordered device suspend/resume registry, tested in host process with failure rollback; privileged GDTR/IDTR capture and guarded restore compile only. Additional AML integer and logical instructions implemented (Divide, Mod, Not, logical AND/OR/NOT, Increment/Decrement). Full AML, concrete device driver hooks, complete architectural CPU context, S3 runtime activation and physical sleep/wake remain pending. No automatic suspend.

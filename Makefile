@@ -30,6 +30,9 @@ OBJECTS = build/kernel/main.o \
           build/kernel/acpi_sleep.o \
           build/kernel/acpi_s3.o \
           build/kernel/acpi_s3_wake.o \
+          build/kernel/acpi_resume.o \
+          build/kernel/acpi_cpu_context.o \
+          build/kernel/acpi_x86_state.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/gpu3d_protocol.o \
@@ -124,5 +127,9 @@ build/kernel/vfs.o: kernel/vfs.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build/kernel/acpi_s3_wake.o: kernel/acpi_s3_wake.S
+	mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+build/kernel/acpi_cpu_context.o: kernel/acpi_cpu_context.S
 	mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@

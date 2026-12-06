@@ -191,3 +191,8 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/xhci-test.c -o "$tmp/xhci-test"
 "$tmp/xhci-test"
 echo "xHCI ring, device routing and synthetic bulk transfer tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -Ikernel tests/acpi-resume-test.c kernel/acpi_resume.c kernel/acpi_cpu_context.S -o "$tmp/acpi-resume-test"
+"$tmp/acpi-resume-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-extra-test.c kernel/aml.c -o "$tmp/aml-extra-test"
+"$tmp/aml-extra-test"
