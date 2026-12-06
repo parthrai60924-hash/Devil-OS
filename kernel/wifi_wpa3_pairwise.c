@@ -59,6 +59,7 @@ int wifi_wpa3_pairwise_commit(wifi_wpa3_link *l,int sent){
     if(eq(l->bip.key,w->igtk,16)){
         if(w->ipn>l->bip.ipn)l->bip.ipn=w->ipn;
     }else if(!wifi_bip_install(&l->bip,w->igtk,w->igtk_id,w->ipn)){wifi_wpa3_link_clear(l);return 0;}
+    wifi_frag_clear(&l->data.fragments);
     cp(l->kck,w->ptk,16);cp(l->kek,w->ptk+16,16);cp(l->last_pairwise_mic,w->last_m3,16);
     cp(l->previous_snonce,w->snonce,32);l->rekey_replay=w->replay;l->pairwise_seen=1;l->group_seen=0;
     wifi_wpa3_clear(w);return 1;

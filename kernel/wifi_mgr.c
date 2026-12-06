@@ -115,7 +115,7 @@ static void connected_rx(wifi_mgr *m,const uint8_t *in,size_t n,uint64_t now){
         int r=wifi_sa_query_receive(l,&m->sa,in,n,m->out,sizeof m->out);
         if(r==2)xmit(m,m->out,44);
     }else if(in[0]==8||in[0]==0x88){
-        size_t e=wifi_link_rx(&l->data,in,n,m->eth,sizeof m->eth);
+        size_t e=wifi_link_rx_timed(&l->data,in,n,now,m->eth,sizeof m->eth);
         if(e>=14){
             if(m->eth[12]==0x88&&m->eth[13]==0x8e){if(e>14)eapol(m,e,now);}
             else if(!m->rxq_len&&e<=sizeof m->rxq){cp(m->rxq,m->eth,e);m->rxq_len=e;}
@@ -174,8 +174,12 @@ void wifi_mgr_poll(wifi_mgr *m,uint64_t now){
     timers(m,now);
 }
 
+static int fragment_send(void *ctx,const uint8_t *p,size_t n){return xmit(ctx,p,n);}
 int wifi_mgr_send(wifi_mgr *m,const uint8_t *eth,size_t n){
     if(!m||m->state!=WIFI_MGR_CONNECTED||!link_of(m)->active||!eth||n<14||n>1514)return 0;
+    /* Keep EAPOL and small packets on the existing single-frame path. */
+    if(n>1020&&!(eth[12]==0x88&&eth[13]==0x8e))
+        return wifi_link_tx_fragments(&link_of(m)->data,eth,n,1024,fragment_send,m);
     size_t fl=wifi_link_tx(&link_of(m)->data,eth,n,m->out,sizeof m->out);
     return fl&&xmit(m,m->out,fl);
 }

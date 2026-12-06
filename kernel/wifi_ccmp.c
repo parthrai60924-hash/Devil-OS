@@ -12,8 +12,8 @@ int wifi_ccmp_install(wifi_ccmp *s,const uint8_t *key,unsigned index,uint64_t rx
     for(unsigned i=0;i<16;i++)s->rx_pn_tid[i]=rx;
     s->valid=1;return 1;
 }
-static int header_ok(const uint8_t *p,unsigned protected){
-    return p[0]==8&&(p[1]&3)!=0&&(p[1]&3)!=3&&!(p[1]&0x84)&&!(p[22]&15)&&!!(p[1]&0x40)==protected;
+static int header_ok(const uint8_t *p,unsigned protected,unsigned fragment){
+    return p[0]==8&&(p[1]&3)!=0&&(p[1]&3)!=3&&!(p[1]&0x80)&&(!fragment?(!(p[1]&4)&&!(p[22]&15)):(!(p[4]&1)&&!(p[10]&1)&&!((p[22]&15)==15&&(p[1]&4))))&&!!(p[1]&0x40)==protected;
 }
 static void material(const uint8_t *h,uint64_t pn,uint8_t *aad,uint8_t *nonce){
     aad[0]=h[0]&0x8f;aad[1]=h[1]&0xc7;
@@ -21,8 +21,8 @@ static void material(const uint8_t *h,uint64_t pn,uint8_t *aad,uint8_t *nonce){
     nonce[0]=0;cp(nonce+1,h+10,6);
     for(unsigned i=0;i<6;i++)nonce[7+i]=(uint8_t)(pn>>(40-8*i));
 }
-size_t wifi_ccmp_seal(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
-    if(!s||!s->valid||!in||!out||in==out||n<32||n>1532||cap<n+16||s->tx_pn>=PN_MAX||!header_ok(in,0))return 0;
+static size_t seal_data(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap,unsigned fragment){
+    if(!s||!s->valid||!in||!out||in==out||n<(fragment?25u:32u)||n>1532||cap<n+16||s->tx_pn>=PN_MAX||!header_ok(in,0,fragment))return 0;
     uint64_t pn=++s->tx_pn;
     cp(out,in,24);out[1]|=0x40;
     out[24]=pn;out[25]=pn>>8;out[26]=0;out[27]=0x20|(s->index<<6);
@@ -31,8 +31,8 @@ size_t wifi_ccmp_seal(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_
     if(!wifi_ccm_encrypt(s->key,nonce,aad,22,in+24,n-24,out+32,out+n+8))return 0;
     return n+16;
 }
-size_t wifi_ccmp_open(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
-    if(!s||!s->valid||!in||!out||in==out||n<48||n>1548||cap<n-16||!header_ok(in,1)||in[26]||in[27]!=(0x20|(s->index<<6)))return 0;
+static size_t open_data(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap,unsigned fragment){
+    if(!s||!s->valid||!in||!out||in==out||n<(fragment?41u:48u)||n>1548||cap<n-16||!header_ok(in,1,fragment)||in[26]||in[27]!=(0x20|(s->index<<6)))return 0;
     uint64_t pn=in[24]|(uint64_t)in[25]<<8;
     for(unsigned i=0;i<4;i++)pn|=(uint64_t)in[28+i]<<(16+8*i);
     if(pn<=s->rx_pn)return 0;
@@ -99,3 +99,8 @@ size_t wifi_ccmp_seal_qos(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,s
     if(!wifi_ccm_encrypt(s->key,nonce,aad,24,in+26,n-26,out+34,out+n+8))return 0;
     return n+16;
 }
+
+size_t wifi_ccmp_seal(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){return seal_data(s,in,n,out,cap,0);}
+size_t wifi_ccmp_open(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){return open_data(s,in,n,out,cap,0);}
+size_t wifi_ccmp_seal_fragment(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){return s&&!s->index?seal_data(s,in,n,out,cap,1):0;}
+size_t wifi_ccmp_open_fragment(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){return s&&!s->index?open_data(s,in,n,out,cap,1):0;}
