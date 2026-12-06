@@ -50,4 +50,6 @@ typedef struct {
 } scheduler_background_ops;
 int scheduler_bind_background(const scheduler_background_ops *);
 void scheduler_background_poll(void);
+/* Opt-in guest regression: execute the real desktop demo through the AP backend. */
+int scheduler_background_selftest(void);
 #endif
