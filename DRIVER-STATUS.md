@@ -7,3 +7,5 @@ SMBus: explicit read-byte API on Intel ICH9/10 when BIOS already enabled host ac
 Thermal: Intel DTS acquisition through exact-instruction GP fixup, capability checks and serial reporting added; no hardware verification. CPU power: read-only APERF/MPERF counters and opt-in idle helper; no governor, frequency or voltage writes. EHCI: read-only port inventory; no transfer engine.
 Full EHCI transfers and broader xHCI support, HDA capture verification, ACPI sleep/shutdown, Wi-Fi, GPU acceleration, native battery and touchpad remain incomplete.
 All new hardware code requires isolated VM testing. Do not use experimental storage drivers on host disks.
+
+CI now includes a BIOS desktop boot smoke test and an explicitly experimental xHCI keyboard input test in QEMU. The USB test is non-blocking while bring-up is in progress; a successful overall workflow does not prove USB passed. No physical disk is attached to these test VMs.

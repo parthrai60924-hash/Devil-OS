@@ -40,3 +40,28 @@ jobs:
           path: ${{ runner.temp }}/DEVIL-OS-complete-build.tar.gz
           retention-days: 14
           if-no-files-found: error
+  vm-test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEVIL-OS-complete-build
+      - name: Extract project
+        run: tar -xzf DEVIL-OS-complete-build.tar.gz
+      - name: Install virtual machine and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 clang lld llvm make gcc curl git xorriso mtools binutils
+      - name: BIOS desktop boot test
+        run: cd DEVIL-OS && python3 tests/qemu-smoke.py build/DEVIL-OS.iso
+      - name: Experimental USB keyboard test
+        continue-on-error: true
+        run: |
+          cd DEVIL-OS
+          sed 's/default_entry: 1/default_entry: 2/' boot/limine.conf > build/usb-test.conf
+          # The packaged vendor protocol is an exported checkout, not a Git repository.
+          rm -rf vendor/limine-protocol
+          DEVIL_BOOT_CONFIG=build/usb-test.conf DEVIL_ISO_OUTPUT=build/usb-test.iso bash scripts/build-iso.sh
+          python3 tests/qemu-smoke.py build/usb-test.iso --usb

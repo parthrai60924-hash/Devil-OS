@@ -242,7 +242,11 @@ void xhci_poll(void){
         unsigned n=report_size-remain;uint8_t bytes[1024];
         for(unsigned j=0;j<n;j++)bytes[j]=report_buf[j];
         int valid=report_protocol==1?usb_desktop_keyboard_report(bytes,n):usb_desktop_mouse_report(bytes,n);
-        if(valid&&!first_report){first_report=1;serial_print("USB: xHCI boot HID report received.\r\n");}
+        if(valid&&!(first_report&1)){first_report|=1;serial_print("USB: xHCI boot HID report received.\r\n");}
+        if(valid&&report_protocol==1&&!(first_report&2)){
+            unsigned pressed=0;for(unsigned j=2;j<n;j++)pressed|=bytes[j];
+            if(pressed){first_report|=2;serial_print("USB: xHCI boot keyboard key report received.\r\n");}
+        }
         arm_report();
     }
 }

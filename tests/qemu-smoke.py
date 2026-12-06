@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Boot only an ISO in an isolated QEMU guest; no physical disks."""
+import argparse
+import json
+import pathlib
+import socket
+import subprocess
+import tempfile
+import time
+
+p = argparse.ArgumentParser()
+p.add_argument("iso")
+p.add_argument("--usb", action="store_true")
+a = p.parse_args()
+iso = str(pathlib.Path(a.iso).resolve())
+with tempfile.TemporaryDirectory() as td:
+    log = pathlib.Path(td) / "serial.log"
+    sock = str(pathlib.Path(td) / "qmp.sock")
+    cmd = ["qemu-system-x86_64", "-machine", "pc,accel=tcg", "-m", "512",
+           "-smp", "1", "-boot", "order=d", "-cdrom", iso, "-display", "none",
+           "-serial", "file:" + str(log), "-monitor", "none",
+           "-qmp", "unix:" + sock + ",server=on,wait=off", "-nic", "none",
+           "-no-reboot", "-no-shutdown"]
+    if a.usb:
+        cmd += ["-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0"]
+    vm = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    def serial():
+        return log.read_text(errors="replace") if log.exists() else ""
+    def wait_for(marker, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and vm.poll() is None:
+            if marker in serial():
+                return
+            if "DEVIL OS: CPU EXCEPTION" in serial():
+                break
+            time.sleep(.2)
+        raise RuntimeError("Missing guest marker: " + marker)
+    try:
+        wait_for("Desktop displayed.", 65)
+        if a.usb:
+            wait_for("USB: xHCI boot keyboard configured.", 2)
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(5)
+                s.connect(sock)
+                f = s.makefile("rwb")
+                json.loads(f.readline())
+                def qmp(command, arguments=None):
+                    req = {"execute": command}
+                    if arguments is not None:
+                        req["arguments"] = arguments
+                    f.write(json.dumps(req).encode() + b"\n")
+                    f.flush()
+                    while True:
+                        res = json.loads(f.readline())
+                        if "error" in res:
+                            raise RuntimeError(str(res["error"]))
+                        if "return" in res:
+                            return res["return"]
+                qmp("qmp_capabilities")
+                qmp("human-monitor-command", {"command-line": "sendkey a 200"})
+                wait_for("USB: xHCI boot keyboard key report received.", 10)
+        print("QEMU USB keyboard smoke passed" if a.usb else "QEMU desktop boot smoke passed")
+    finally:
+        vm.terminate()
+        try:
+            vm.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            vm.kill()
+            vm.wait()
+        # Include only diagnostic output; this VM has no attached data disk.
+        print(serial()[-12000:])
