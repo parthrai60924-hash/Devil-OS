@@ -42,6 +42,25 @@ static volatile uint64_t worker_two_count = 0;
 /* ALPHA26_DEMO_APPLICATION */
 static volatile uint32_t demo_state = 0;
 static volatile uint64_t demo_progress = 0;
+static scheduler_background_ops background;
+static unsigned demo_remote, demo_cancel;
+int scheduler_bind_background(const scheduler_background_ops *ops){
+    if(!ops||!ops->submit||!ops->collect||demo_remote)return 0;
+    background.submit=ops->submit;background.collect=ops->collect;return 1;
+}
+void scheduler_background_poll(void){
+    if(demo_remote&&background.collect()){
+        demo_remote=0;demo_state=__atomic_load_n(&demo_cancel,__ATOMIC_ACQUIRE)?1:3;
+    }
+}
+static void demo_ap_application(void *ctx){
+    (void)ctx;
+    for(uint64_t i=0;i<1000000ULL;i++){
+        if(__atomic_load_n(&demo_cancel,__ATOMIC_ACQUIRE))break;
+        __atomic_store_n(&demo_progress,i+1,__ATOMIC_RELAXED);
+        __asm__ volatile("pause");
+    }
+}
 
 /*
  * Demo states:
@@ -882,7 +901,7 @@ static void show_apps(void)
     else
         gui_console_add_line("STATUS: COMPLETED");
 
-    number_text(demo_progress, number);
+    number_text(__atomic_load_n(&demo_progress,__ATOMIC_RELAXED), number);
     copy_text(line, "WORK UNITS: ", sizeof(line));
 
     uint32_t pos = 12;
@@ -898,6 +917,7 @@ static void show_apps(void)
 
 int scheduler_execute(const char *command)
 {
+    scheduler_background_poll();
     if (text_equal(command, "TASKIN")) {
         gui_console_add_line("================================");
         gui_console_add_line("DEVIL OS ALPHA 3.0 TASK DIAGNOSTIC");
@@ -1103,6 +1123,11 @@ int scheduler_execute(const char *command)
     }
 
     if (text_equal(command, "APPSTOP DEMO")) {
+        if(demo_remote){
+            __atomic_store_n(&demo_cancel,1,__ATOMIC_RELEASE);
+            gui_console_add_line("DEMO SMP STOP REQUESTED");
+            return 1;
+        }
         int found = 0;
         uint64_t flags = scheduler_irq_save();
 
@@ -1161,6 +1186,15 @@ int scheduler_execute(const char *command)
         }
 
         demo_state = 2;
+        if(background.submit){
+            __atomic_store_n(&demo_cancel,0,__ATOMIC_RELEASE);
+            __atomic_store_n(&demo_progress,0,__ATOMIC_RELAXED);
+            if(background.submit(demo_ap_application,0)){
+                demo_remote=1;
+                gui_console_add_line("DEMO RUNNING ON SMP BACKGROUND SCHEDULER");
+                return 1;
+            }
+        }
 
         if (spawn_task("APP-DEMO", demo_application)) {
             gui_console_add_line("DEMO TASK CREATED");
