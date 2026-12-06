@@ -4,13 +4,13 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 
 | Driver | Implemented and verified scope | Remaining |
 |---|---|---|
-| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 boot keyboard and mouse reports | Experimental multi-slot/hub hotplug, bounded periodic transfers and STALL recovery added; new QEMU/physical verification and full USB class support pending |
+| xHCI / HID / USB keyboard / USB mouse | QEMU USB2 keyboard/mouse, multiple devices, hub topology, SuperSpeed inquiry and storage fixture reads in prior runs; host fixtures cover transfers and alternate-setting context changes | One controller and bounded endpoint/class support; alternate-setting QEMU retest, complete USB classes, generalized hubs/TT, streams and physical validation remain pending |
 | EHCI | QEMU high-speed device descriptor and BOT bulk read verified in strict run 47611732887 | Periodic and split transfers, hubs, companion controllers, general USB stack |
 | AHCI / NVMe | QEMU sector read, marked disposable image write/flush/readback; new opt-in writable DVFS on marked 64 MiB media awaiting persistence test | General writable DVFS on arbitrary disks, persistent controller ownership, broader devices |
 | RTL8139 / VirtIO net | QEMU DHCP | Wider hardware and modern VirtIO transport |
 | GPU | QEMU VirtIO 2D display | Actual 3D acceleration |
 | HDA | QEMU capture DMA (silent virtual source) | Real microphone, codec routing breadth |
-| ACPI | Limited static S5 and reset code | Sleep/resume, AML methods, physical verification |
+| ACPI | Bounded scoped AML, restricted OperationRegion/Field callbacks, AML sleep-type lookup, `_PTS`/`_WAK` hooks, S1 mock path, FACS/trampoline/S3 transaction foundations; host fixtures pass | Complete AML, concrete S3 hardware entry/wake, full CPU/APIC/device restore, physical validation, EC/GPE and hardware-reduced sleep |
 | SMBus | Intel ICH9/10 byte and word reads | General controller and device support |
 | CPU power | AMD/Intel MSR policies, AMD governor, xAPIC/x2APIC AP mailbox code, bounded AP work scheduling, restricted direct-memory ACPI CPPC, selected legacy P-state switching, BSP policy restoration hooks. Runs 47634949803 and 47635048427 passed; direct-memory CPPC component build passed in 47635490715. | Latest integrated SMP test, native x2APIC/physical validation, full preemptive SMP scheduling, PCC/PCCT, broader AML/SSDT and AP/shared-memory resume |
 | Thermal | Guarded Intel DTS; opt-in AMD Zen package Tctl for selected PCI IDs; decoder fixtures passed | Physical validation, wider CPU models and calibrated Tdie/CCD support |
@@ -105,3 +105,6 @@ Run 47630750630 completed successfully including SuperSpeed fixture sector read;
 Run 47631272358 passed all configured jobs including S3 transaction mock platform tests and AML region tests. Run 47631503823 build passed USB block backend fixture tests; VM job was still in progress. Extended xHCI read-only BOT to USB 2.0 HighSpeed and FullSpeed, with a new strict HighSpeed QEMU case. Physical S3 and complete USB protocol coverage are not verified or complete.
 
 USB HighSpeed storage integration passed run 47631855828 USB test step. Added bounded multi-sector read and strictly marked disposable USB fixture write/flush/readback commands and tests. New verification pending; not general writable USB storage or full protocol coverage.
+
+
+Latest ACPI/xHCI update: the host suite now exercises AML `_PTS`/`_WAK` invocation and xHCI alternate-setting replacement. These fixtures passed locally; no real S3 hardware cycle or alternate-setting QEMU run was performed for this update.
