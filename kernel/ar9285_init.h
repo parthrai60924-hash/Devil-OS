@@ -20,6 +20,9 @@ typedef struct {
     int (*board_setup)(void *,const ar9285_info *,const ar9285_tables *,unsigned);
     int (*verify)(void *,unsigned,int);
     void *platform;
+    /* Jurisdiction must come from trusted platform configuration, never AP hints. */
+    char country[2];
+    unsigned indoor;
 } ar9285_init_config;
 enum { AR9285_INIT_OFF, AR9285_INIT_VALIDATED, AR9285_INIT_RESET,
     AR9285_INIT_BOARD, AR9285_INIT_CALIBRATED, AR9285_INIT_POWER,
