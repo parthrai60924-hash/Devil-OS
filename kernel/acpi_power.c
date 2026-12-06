@@ -13,6 +13,7 @@ static int aml_ready;
 static unsigned types_a[4],types_b[4];
 static unsigned sleep_mask;
 static acpi_s1_config s1_config;
+static const aml_region_io *aml_io;
 static uint32_t le32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint64_t le64(const uint8_t *p){return le32(p)|(uint64_t)le32(p+4)<<32;}
 static uint16_t gas_io(const uint8_t *p,unsigned width){
@@ -24,8 +25,9 @@ static uint16_t in16(uint16_t port){uint16_t v;__asm__ volatile("inw %w1,%0":"=a
 static void out16(uint16_t port,uint16_t v){__asm__ volatile("outw %0,%w1"::"a"(v),"Nd"(port):"memory");}
 static void out8(uint16_t port,uint8_t v){__asm__ volatile("outb %0,%w1"::"a"(v),"Nd"(port):"memory");}
 void acpi_power_configure(const uint8_t *f,size_t n,const uint8_t *d,size_t dn){
-    pm1a=pm1b=reset_port=0;s5=reset_ok=0;aml_ready=0;sleep_mask=0;s1_config.control_a=0;
+    pm1a=pm1b=reset_port=0;s5=reset_ok=0;aml_ready=0;aml_io=0;sleep_mask=0;s1_config.control_a=0;
     if(d&&dn>36){aml_ready=aml_load(&aml,d+36,dn-36);if(aml_ready){
+        aml_bind_region_io(&aml,aml_io);
         for(unsigned state=1;state<=3;state+=2)if(aml_sleep_types(&aml,state,&types_a[state],&types_b[state]))sleep_mask|=1u<<state;
     }}
     if(!f||n<116)return;
@@ -66,6 +68,12 @@ int acpi_power_shutdown(void){
 int acpi_power_reset(void){if(!reset_ok)return 0;out8(reset_port,reset_value);return 1;}
 
 int acpi_power_aml_available(void){return aml_ready;}
+void acpi_power_bind_aml_io(const aml_region_io *io){aml_io=io;if(aml_ready)aml_bind_region_io(&aml,io);}
+static int aml_sleep_method(const char name[4],unsigned state){
+    if(!aml_ready)return 1;
+    uint64_t arg=state;aml_value result;
+    return aml_eval_optional_method(&aml,name,&arg,1,&result,0);
+}
 int acpi_power_sleep_type(unsigned state,unsigned *a,unsigned *b){
     if((state!=1&&state!=3)||!a||!b||!(sleep_mask&(1u<<state)))return 0;
     *a=types_a[state];*b=types_b[state];return 1;
@@ -78,18 +86,42 @@ static void pm_write(void *ctx,uint16_t p,uint16_t v){(void)ctx;out16(p,v);}
 static void pm_relax(void *ctx){(void)ctx;__asm__ volatile("pause");}
 int acpi_power_s1_enter(void){
     if(!acpi_power_s1_available())return 0;
-    const acpi_pm_io io={0,pm_read,pm_write,pm_relax};
     cpu_power_saved_policy saved;
     int have=cpu_power_policy_save(&saved);
+    if(!aml_sleep_method("_PTS",1)){
+        if(have)(void)cpu_power_policy_restore(&saved);
+        return 0;
+    }
+    const acpi_pm_io io={0,pm_read,pm_write,pm_relax};
     int ok=acpi_s1_cycle(&io,&s1_config,1000000u);
+    if(ok)ok=aml_sleep_method("_WAK",1);
     if(have&&!cpu_power_policy_restore(&saved))return 0;
     return ok;
 }
+typedef struct {const acpi_sleep_ops *ops;unsigned prepare_attempted;} aml_sleep_context;
+static int aml_sleep_prepare(void *p,unsigned state){
+    aml_sleep_context *c=p;char name[4]={'_','P','T','S'};
+    if(!aml_sleep_method(name,state))return 0;
+    c->prepare_attempted=1;return c->ops->prepare(c->ops->ctx,state);
+}
+static int aml_sleep_enter(void *p,unsigned state,unsigned a,unsigned b){
+    aml_sleep_context *c=p;return c->ops->enter(c->ops->ctx,state,a,b);
+}
+static int aml_sleep_resume(void *p,unsigned state){
+    aml_sleep_context *c=p;char name[4]={'_','W','A','K'};
+    return aml_sleep_method(name,state)&&c->ops->resume(c->ops->ctx,state);
+}
+static void aml_sleep_rollback(void *p,unsigned state){
+    aml_sleep_context *c=p;if(c->prepare_attempted)c->ops->rollback(c->ops->ctx,state);
+}
 int acpi_power_sleep(unsigned state,const acpi_sleep_ops *ops){
     unsigned a,b;if(!acpi_power_sleep_type(state,&a,&b))return ACPI_SLEEP_UNSUPPORTED;
+    if(!ops||!ops->prepare||!ops->enter||!ops->resume||!ops->rollback)return ACPI_SLEEP_UNSUPPORTED;
     cpu_power_saved_policy saved;
     int have=cpu_power_policy_save(&saved);
-    int result=acpi_sleep_transition(ops,state,a,b);
+    aml_sleep_context context={ops,0};
+    const acpi_sleep_ops wrapped={&context,aml_sleep_prepare,aml_sleep_enter,aml_sleep_resume,aml_sleep_rollback};
+    int result=acpi_sleep_transition(&wrapped,state,a,b);
     if(result==ACPI_SLEEP_RESUMED&&have&&!cpu_power_policy_restore(&saved))
         return ACPI_SLEEP_FAILED;
     return result;
@@ -130,7 +162,8 @@ int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *out){
     for(unsigned i=0;i<aml.count;i++){
         const aml_object *o=&aml.objects[i];
         if(o->method!=2||!o->processor||o->processor_id!=processor_id)continue;
-        if(cpu)return 0;cpu=o;
+        if(cpu)return 0;
+        cpu=o;
     }
     if(!cpu||cpu->path.depth>=AML_MAX_DEPTH)return 0;
     char path[4*AML_MAX_DEPTH];
