@@ -36,6 +36,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/gpu3d_protocol.o \
+          build/kernel/soft3d.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \

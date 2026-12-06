@@ -102,3 +102,6 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -Ikernel tests/acp
 "$tmp/acpi-resume-test"
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-extra-test.c kernel/aml.c -o "$tmp/aml-extra-test"
 "$tmp/aml-extra-test"
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/soft3d-test.c kernel/soft3d.c -o "$tmp/soft3d-test"
+"$tmp/soft3d-test"
+echo "Native CPU triangle rasterizer, vertex/fragment callback, texture and depth tests passed."

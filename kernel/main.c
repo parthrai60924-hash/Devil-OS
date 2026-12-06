@@ -21,6 +21,7 @@
 #include "vga.h"
 #include "virtio_gpu.h"
 #include "gpu3d.h"
+#include "soft3d.h"
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
@@ -193,6 +194,13 @@ void kernel_main(void)
     if((boot_option("gpu-test")||boot_option("gpu3d-test"))&&virtio_gpu_init()) {
         mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());
         if(boot_option("gpu3d-test")) {gpu3d_init();serial_print("GPU3D: ");serial_print(gpu3d_status());serial_print("\r\n");}
+    }
+    if(boot_option("soft3d-test")){
+        static uint32_t rgb[4096],depth[4096];
+        if(soft3d_demo(rgb,depth,4096)){
+            for(unsigned y=0;y<64;y++)for(unsigned x=0;x<64;x++)framebuffer_write_pixel((int)x,(int)y,rgb[y*64+x]);
+            serial_print("GPU3D: native CPU triangle and depth demo verified.\r\n");
+        }else serial_print("GPU3D: native CPU demo failed.\r\n");
     }
     boot_screen_progress(70);
     keyboard_init();

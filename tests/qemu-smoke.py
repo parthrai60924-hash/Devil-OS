@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as td:
         cmd += ["-audiodev","none,id=audio0","-device","intel-hda","-device","hda-duplex,audiodev=audio0"]
     if a.gpu3d:
         cmd[cmd.index("-display")+1]="gtk,gl=on"
-        cmd += ["-device", "virtio-gpu-gl-pci"]
+        cmd += ["-vga", "none", "-device", "virtio-vga-gl"]
     elif a.gpu:
         cmd += ["-device", "virtio-gpu-pci"]
     if a.net:
