@@ -18,6 +18,7 @@ extern void timer_init_mp(void);
 #include "scheduler.h"
 #include "smp_work.h"
 #include "smp_preempt.h"
+#include "smp_migrate.h"
 #include "boot_screen.h"
 #include "network.h"
 #include "audio.h"
@@ -153,7 +154,7 @@ static volatile struct limine_mp_request power_mp={
     .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=1
 };
 enum {POWER_AP_MAX=64, POWER_IPI=0xf1, POWER_TIMER=0xf2};
-enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3, POWER_SAVE=4, POWER_RESTORE=5, POWER_PREEMPT_START=6, POWER_PREEMPT_CHECK=7};
+enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3, POWER_SAVE=4, POWER_RESTORE=5, POWER_PREEMPT_START=6, POWER_PREEMPT_CHECK=7, POWER_MIGRATE_START=8, POWER_MIGRATE_STOP=9};
 static smp_work_queue power_work_queue;
 static acpi_cppc shared_cppc;
 static unsigned power_sleep_pending,shared_saved_valid;
@@ -181,6 +182,10 @@ static struct {
 } power_ap[POWER_AP_MAX];
 static unsigned power_ap_count;
 static smp_preempt_cpu ap_scheduler[POWER_AP_MAX];
+static smp_migrate_pool ap_migrate;
+static unsigned ap_migrate_mode[POWER_AP_MAX],ap_quantum[POWER_AP_MAX];
+static unsigned migration_started,migration_observed;
+static uint16_t migration_ss;
 static struct { unsigned started[2], observed[2]; } ap_preempt_test[POWER_AP_MAX];
 static unsigned ap_test_arg[POWER_AP_MAX][2];
 extern void power_ap_timer_stub(void);
@@ -220,7 +225,8 @@ static unsigned power_local_index(void){
 uint64_t *power_ap_timer_tick(uint64_t *frame){
     power_lapic_write(0xb0,0);
     unsigned i=power_local_index();
-    return i<POWER_AP_MAX?smp_preempt_tick(&ap_scheduler[i],frame):frame;
+    if(i>=POWER_AP_MAX)return frame;
+    return ap_migrate_mode[i]?smp_migrate_tick(&ap_migrate,i,frame):smp_preempt_tick(&ap_scheduler[i],frame);
 }
 static void power_thread_bootstrap(void){
     unsigned i=power_local_index();smp_thread_fn fn;void *ctx;
@@ -259,6 +265,7 @@ static int power_preempt_start(unsigned i){
     if(elapsed<3||!current||current==UINT32_MAX)return 0;
     uint32_t quantum=(uint32_t)((UINT32_MAX-current)/elapsed);
     if(quantum<100)return 0;
+    ap_quantum[i]=quantum;
     smp_preempt_init(&ap_scheduler[i],power_ap_cs,ss);
     for(unsigned j=0;j<2;j++){
         ap_test_arg[i][j]=i*2+j;
@@ -274,6 +281,42 @@ static int power_preempt_check(unsigned i){
     power_lapic_write(0x320,(1u<<16)|POWER_TIMER);
     power_lapic_write(0x380,0);
     return s->switches>=3&&ap_preempt_test[i].observed[0]&&ap_preempt_test[i].observed[1];
+}
+static void power_migrate_bootstrap(void){
+    __asm__ volatile("cli":::"memory");
+    unsigned i=power_local_index();smp_thread_fn fn;void *ctx;
+    int ok=i<POWER_AP_MAX&&smp_migrate_entry(&ap_migrate,i,&fn,&ctx);
+    __asm__ volatile("sti":::"memory");
+    if(ok)fn(ctx);
+    __asm__ volatile("cli":::"memory");
+    /* The thread may have moved while executing its callback. */
+    i=power_local_index();
+    if(i<POWER_AP_MAX)(void)smp_migrate_exit(&ap_migrate,i);
+    for(;;)__asm__ volatile("sti; hlt":::"memory");
+}
+static int power_migrate_start(unsigned i){
+    if(!ap_quantum[i]||ap_migrate_mode[i]||!smp_migrate_attach(&ap_migrate,i))return 0;
+    ap_migrate_mode[i]=1;
+    power_lapic_write(0x3e0,3);
+    power_lapic_write(0x320,(1u<<17)|POWER_TIMER);
+    power_lapic_write(0x380,ap_quantum[i]);return 1;
+}
+static int power_migrate_stop(unsigned i){
+    if(!ap_migrate_mode[i]||ap_migrate.cpu[i].current!=SMP_MIGRATE_IDLE||
+       ap_migrate.cpu[i].pending!=SMP_MIGRATE_IDLE)return 0;
+    power_lapic_write(0x320,(1u<<16)|POWER_TIMER);power_lapic_write(0x380,0);
+    ap_migrate_mode[i]=0;return 1;
+}
+static void power_migrate_worker(void *ctx){
+    (void)ctx;
+    unsigned first=power_local_index();
+    __atomic_store_n(&migration_started,first+1,__ATOMIC_RELEASE);
+    for(unsigned k=0;k<200000000;k++){
+        if(power_local_index()!=first){
+            __atomic_store_n(&migration_observed,1,__ATOMIC_RELEASE);return;
+        }
+        __asm__ volatile("pause");
+    }
 }
 static void power_ap_entry(struct limine_mp_info *cpu){
     __asm__ volatile("cli":::"memory");
@@ -330,6 +373,8 @@ static void power_ap_entry(struct limine_mp_info *cpu){
             power_ap[i].previous_valid=0;
         }else if(cmd==POWER_PREEMPT_START)power_ap[i].policy=power_preempt_start(i);
         else if(cmd==POWER_PREEMPT_CHECK)power_ap[i].policy=power_preempt_check(i);
+        else if(cmd==POWER_MIGRATE_START)power_ap[i].policy=power_migrate_start(i);
+        else if(cmd==POWER_MIGRATE_STOP)power_ap[i].policy=power_migrate_stop(i);
         else power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
                            cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):
                            cmd==POWER_WORK?smp_work_run(&power_work_queue,i,4):0;
@@ -450,6 +495,37 @@ static void power_mp_scheduler_test(void){
     if(queued==n&&done==n&&applied==n&&verified==n)
         serial_print("CPU: SMP bounded work scheduler verified.\r\n");
 }
+/* This bounded self-test changes a running thread's affinity from AP0
+ * to AP1, proving its saved execution context continues on the other AP. */
+static void power_mp_migration_test(void){
+    if(power_ap_count<2)return;
+    unsigned applied;
+    if(power_mp_request(POWER_MIGRATE_START,0,&applied)!=power_ap_count||applied!=power_ap_count)return;
+    __asm__ volatile("mov %%ss,%0":"=r"(migration_ss));
+    smp_migrate_ticket ticket;
+    if(!smp_migrate_spawn(&ap_migrate,1,power_migrate_worker,0,power_migrate_bootstrap,
+                         power_ap_cs,migration_ss,&ticket))return;
+    uint64_t start=timer_monotonic_ticks();
+    for(unsigned k=0;k<20000000;k++){
+        if(__atomic_load_n(&migration_started,__ATOMIC_ACQUIRE))break;
+        if(timer_monotonic_ticks()-start>=200)break;
+        __asm__ volatile("pause");
+    }
+    int moved=__atomic_load_n(&migration_started,__ATOMIC_ACQUIRE)==1&&
+              smp_migrate_set_affinity(&ap_migrate,ticket,2);
+    unsigned moves=0;uint64_t ticks=0;int collected=0;
+    start=timer_monotonic_ticks();
+    for(unsigned k=0;k<50000000;k++){
+        if(smp_migrate_collect(&ap_migrate,ticket,&moves,&ticks)){collected=1;break;}
+        if(timer_monotonic_ticks()-start>=300)break;
+        __asm__ volatile("pause");
+    }
+    if(collected){
+        (void)power_mp_request(POWER_MIGRATE_STOP,0,&applied);
+        if(moved&&moves&&ticks>=2&&__atomic_load_n(&migration_observed,__ATOMIC_ACQUIRE))
+            serial_print("CPU: SMP cross-core thread migration verified.\r\n");
+    }
+}
 static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
     uint64_t apic;
@@ -512,7 +588,8 @@ static void power_mp_probe(void){
             for(unsigned tries=0;tries<64;tries++){
                 replies=power_mp_request(POWER_PREEMPT_CHECK,0,&verified);
                 if(replies==n&&verified==n){
-                    serial_print("CPU: SMP AP timer preemption verified.\r\n");break;
+                    serial_print("CPU: SMP AP timer preemption verified.\r\n");
+                    power_mp_migration_test();break;
                 }
                 if(timer_monotonic_ticks()-deadline>=500)break;
                 uint64_t t=timer_monotonic_ticks();
