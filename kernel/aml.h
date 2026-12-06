@@ -22,5 +22,7 @@ int aml_load(aml_namespace *,const uint8_t *,size_t);
 int aml_eval(const aml_namespace *,const char name[4],const uint64_t *,unsigned,aml_value *);
 /* segments is count consecutive 4-byte NameSegs (no dots). */
 int aml_eval_path(const aml_namespace *,const char *,unsigned,const uint64_t *,unsigned,aml_value *);
+/* Treat a missing root-level method as a successful no-op; malformed or failed methods fail. */
+int aml_eval_optional_method(const aml_namespace *,const char name[4],const uint64_t *,unsigned,aml_value *,int *called);
 int aml_sleep_types(const aml_namespace *,unsigned,unsigned *,unsigned *);
 #endif
