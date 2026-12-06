@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as td:
             wait_for("CPU: AP power mailbox round trip verified.", 10)
             wait_for("CPU: AP scheduled work verified: 3/3", 10)
             wait_for("CPU: SMP bounded work scheduler verified.", 10)
+            wait_for("CPU: SMP AP timer preemption verified.", 15)
             wait_for("CPU: AP periodic acknowledgments: 3/3", 15, count=2)
             print("AMD four-vCPU power mailbox and repeated sampling verified; physical CPPC not verified")
         if a.soft3d:
