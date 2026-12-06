@@ -28,18 +28,18 @@ int ehci_port_connected(unsigned p){return op&&p<ports&&(op[0x44/4+p]&1);}
 /* Opt-in direct high-speed EP0 GET_DESCRIPTOR smoke test.
  * No companion controller, hub, bulk or periodic transfer support yet. */
 static int wait_reg(volatile uint32_t *reg,uint32_t mask,uint32_t value,unsigned ticks){
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned i=0;i<10000000;i++){
         if((*reg&mask)==value)return 1;
-        if(timer_get_ticks()-start>=ticks)break;
+        if(timer_monotonic_ticks()-start>=ticks)break;
         __asm__ volatile("pause");
     }
     return 0;
 }
 static int delay_ticks(unsigned ticks){
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned i=0;i<30000000;i++){
-        if(timer_get_ticks()-start>=ticks)return 1;
+        if(timer_monotonic_ticks()-start>=ticks)return 1;
         __asm__ volatile("pause");
     }
     return 0;
@@ -63,7 +63,7 @@ static void qtd(volatile uint32_t *t,uint32_t next,uint32_t alt,uint32_t buf,uns
     t[3]=buf;
 }
 int ehci_descriptor_test(void){
-    if(!ehci_probe()||!released()||!memory_get_hhdm_offset())return 0;
+    if(!ehci_probe()||!released()||!memory_get_hhdm_offset()){serial_print("USB: EHCI ownership or mapping unavailable.\r\n");return 0;}
     uint16_t old=pci_read_command(controller);
     pci_write_command(controller,(old|2u|0x400u)&~4u);
     op[0]=0;
@@ -99,7 +99,8 @@ int ehci_descriptor_test(void){
         if(!delay_ticks(2))goto stop;
         if((*port&5)==5){found=1;break;}
     }
-    if(!found)goto stop;
+    if(!found){serial_print("USB: EHCI no enabled high-speed port.\r\n");goto stop;}
+    serial_print("USB: EHCI port reset completed.\r\n");
     request[0]=0x80;request[1]=6;request[2]=0;request[3]=1;
     request[4]=request[5]=0;request[6]=18;request[7]=0;
     qtd(setup,p+320,1,p+512,8,2,0);
@@ -116,9 +117,10 @@ int ehci_descriptor_test(void){
     if(!wait_reg(op+1,1u<<12,1u<<12,100))goto fail;
     pci_write_command(controller,old&~4u);
     pmm_free_page(physical);
-    if(ok)serial_print("USB: EHCI high-speed device descriptor received.\r\n");
+    serial_print(ok?"USB: EHCI high-speed device descriptor received.\r\n":"USB: EHCI descriptor transaction incomplete.\r\n");
     return ok;
 stop:
+    serial_print("USB: EHCI transfer stopped before completion.\r\n");
     op[0]=0;
     if(wait_reg(op+1,1u<<12,1u<<12,100))pmm_free_page(physical);
 fail:

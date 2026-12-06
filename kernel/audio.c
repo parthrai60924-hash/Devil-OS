@@ -45,12 +45,12 @@ static volatile uint32_t *reg32(unsigned offset)
 
 static int wait_register(unsigned offset, uint32_t mask, uint32_t expected, int wide)
 {
-    uint64_t start = timer_get_ticks();
+    uint64_t start = timer_monotonic_ticks();
     for (unsigned poll = 0; poll < 4000000; poll++) {
         uint32_t value = wide ? *reg32(offset) : *reg16(offset);
         if ((value & mask) == expected)
             return 1;
-        if (timer_get_ticks() - start >= 75)
+        if (timer_monotonic_ticks() - start >= 75)
             break;
         __asm__ volatile ("pause");
     }
@@ -278,14 +278,14 @@ static int audio_transfer(int capture)
         configure_amp(node, 0x12, 0xb000);
 
     mmio[stream + SD_CONTROL] = STREAM_RUN;
-    uint64_t start = timer_get_ticks();
+    uint64_t start = timer_monotonic_ticks();
     unsigned moved = 0, previous = *reg32(stream + SD_POSITION);
     for (unsigned poll = 0; poll < 20000000; poll++) {
         unsigned position = *reg32(stream + SD_POSITION);
         if (position != previous)
             moved = 1;
         previous = position;
-        if (timer_get_ticks() - start >= (capture ? 60 : 70))
+        if (timer_monotonic_ticks() - start >= (capture ? 60 : 70))
             break;
         __asm__ volatile ("pause");
     }

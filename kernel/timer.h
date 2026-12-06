@@ -17,4 +17,5 @@ int timer_uses_ioapic(void);
 /* Read the CMOS real-time clock. */
 int timer_read_rtc(char *time_text, char *date_text);
 
+uint64_t timer_monotonic_ticks(void);
 #endif

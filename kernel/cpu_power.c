@@ -31,3 +31,18 @@ void cpu_idle_once(void){
     if(f&(1u<<9))__asm__ volatile("hlt":::"memory");
     else __asm__ volatile("pause");
 }
+
+/* Only select autonomous performance on an already-enabled HWP system.
+ * Keep firmware min/max, energy preference and all other policy bits. */
+extern int x86_write_hwp_request_safe(uint64_t);
+int cpu_enable_hwp_auto(void){
+    uint64_t enabled,caps,request,readback;
+    if(!interrupts_is_ready()||!cpu_power_capabilities().hwp)return 0;
+    if(!x86_read_msr_safe(0x770,&enabled)||!(enabled&1)||
+       !x86_read_msr_safe(0x771,&caps)||!x86_read_msr_safe(0x774,&request))return 0;
+    unsigned low=(caps>>24)&255,high=caps&255,min=request&255,max=(request>>8)&255;
+    if(!low||low>high||min<low||max>high||min>max||(request&(UINT64_C(1)<<42)))return 0;
+    uint64_t updated=request&~(UINT64_C(255)<<16);
+    if(updated==request)return 1;
+    return x86_write_hwp_request_safe(updated)&&x86_read_msr_safe(0x774,&readback)&&readback==updated;
+}

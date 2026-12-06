@@ -281,6 +281,14 @@ int timer_uses_hpet(void)
     return hpet_counter != 0;
 }
 
+/* 100 Hz monotonic clock for driver timeouts; separate from scheduler ticks. */
+uint64_t timer_monotonic_ticks(void){
+    if(!hpet_counter)return timer_ticks;
+    uint64_t elapsed=*hpet_counter-hpet_start;
+    uint64_t high=(elapsed/1000000000ULL)*hpet_period_fs;
+    uint64_t low=(elapsed%1000000000ULL)*hpet_period_fs+(high%10000ULL)*1000000000ULL;
+    return hpet_pit_ticks+high/10000ULL+low/10000000000000ULL;
+}
 uint64_t timer_get_seconds(void)
 {
     if (!hpet_counter)

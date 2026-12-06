@@ -83,8 +83,15 @@ isr_common:
     jne 1f
     leaq .Lsafe_rdmsr_instruction(%rip), %rax
     cmpq %rax, %rdx
-    jne 1f
+    jne 3f
     leaq .Lsafe_rdmsr_failed(%rip), %rax
+    movq %rax, 136(%r12)
+    jmp 2f
+3:
+    leaq .Lsafe_wrmsr_instruction(%rip), %rax
+    cmpq %rax, %rdx
+    jne 1f
+    leaq .Lsafe_wrmsr_failed(%rip), %rax
     movq %rax, 136(%r12)
     jmp 2f
 1:
@@ -177,6 +184,21 @@ x86_read_msr_safe:
     movl $1, %eax
     ret
 .Lsafe_rdmsr_failed:
+    xorl %eax, %eax
+    ret
+
+/* Fault-guarded HWP request write. Caller checks hardware capability. */
+.global x86_write_hwp_request_safe
+x86_write_hwp_request_safe:
+    movl $0x774, %ecx
+    movl %edi, %eax
+    movq %rdi, %rdx
+    shrq $32, %rdx
+.Lsafe_wrmsr_instruction:
+    wrmsr
+    movl $1, %eax
+    ret
+.Lsafe_wrmsr_failed:
     xorl %eax, %eax
     ret
 
