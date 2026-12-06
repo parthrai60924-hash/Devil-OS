@@ -137,3 +137,7 @@ echo "ACPI direct shared-memory CPPC descriptor and performance-limit tests pass
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -Ikernel tests/smp-work-test.c kernel/smp_work.c -o "$tmp/smp-work-test"
 "$tmp/smp-work-test"
 echo "Concurrent SMP bounded work scheduler tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-pcc-test.c kernel/acpi_pcc.c kernel/acpi_cppc.c -o "$tmp/acpi-pcc-test"
+"$tmp/acpi-pcc-test"
+echo "ACPI PCC generic channel ownership, timing and CPPC transport tests passed."
