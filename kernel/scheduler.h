@@ -41,4 +41,13 @@ uint32_t scheduler_get_snapshot(
     scheduler_stats_t *stats
 );
 
+/* BSP-only desktop background execution. Callbacks execute on APs and
+ * must be migration-safe, bounded and independent of GUI/driver state.
+ * Only one background operation may be outstanding in this backend. */
+typedef struct {
+    int (*submit)(void (*)(void *),void *);
+    int (*collect)(void);
+} scheduler_background_ops;
+int scheduler_bind_background(const scheduler_background_ops *);
+void scheduler_background_poll(void);
 #endif
