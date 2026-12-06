@@ -759,6 +759,56 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
     int released=rf_bus_release(io);
     return ok&&released;
 }
+/* Initialize all ten legacy QCU/DCU register banks while DMA is stopped.
+ * Only the selected polling queue is mapped; other queues stay unmapped.
+ * Reference: ath9k reg.h and mac.c, legacy station data queue defaults. */
+static int program_mac_queues(const ar9285_transport *t){
+    const ar9285_reset_io *io=&t->engine->io;
+    if(t->queue>=10||t->tries<1||t->tries>15||
+       t->engine->state!=AR9285_DMA_OFF||io->read(io->ctx,0x0840)!=0)return 0;
+    uint32_t cr=io->read(io->ctx,8);
+    if(cr==UINT32_MAX||(cr&4u))return 0;
+    for(unsigned q=0;q<10;q++){
+        uint32_t pending=io->read(io->ctx,0x0a00+4*q);
+        if(pending==UINT32_MAX||(pending&3u))return 0;
+    }
+    unsigned cwmin=(t->rate==0x1b||t->rate==0x1a||t->rate==0x19||
+        t->rate==0x18||t->rate==0x1e||t->rate==0x1d||t->rate==0x1c)?31:15;
+    struct queue_setting {unsigned base;uint32_t value,mask;} settings[]={
+        {0x0800,0,UINT32_MAX}, /* descriptor pointer */
+        {0x08c0,0,UINT32_MAX}, /* no CBR scheduling */
+        {0x0900,0,0x01ffffffu}, /* no timed gating */
+        {0x09c0,0x800,0xfffu}, /* ASAP, early termination */
+        {0x1040,cwmin|(1023u<<10)|(2u<<20),0x0fffffffu},
+        {0x1080,t->tries|(32u<<8)|(32u<<14),0x000fff0fu},
+        {0x10c0,0,0x001fffffu}, /* no TXOP burst */
+        {0x1100,0x1102,0x00ffffffu} /* contention/backoff */
+    };
+    /* Disconnect every DCU before reprogramming queues. */
+    for(unsigned q=0;q<10;q++){
+        unsigned reg=0x1000+4*q;
+        io->write(io->ctx,reg,0);
+        if(io->read(io->ctx,reg)!=0)return 0;
+    }
+    for(unsigned q=0;q<10;q++){
+        for(unsigned i=0;i<sizeof(settings)/sizeof(settings[0]);i++){
+            unsigned reg=settings[i].base+4*q;
+            io->write(io->ctx,reg,settings[i].value);
+            uint32_t got=io->read(io->ctx,reg);
+            if(got==UINT32_MAX||(got&settings[i].mask)!=settings[i].value)return 0;
+        }
+    }
+    /* Polling mode: leave queue interrupts disabled. */
+    for(unsigned reg=0x00a4;reg<=0x00ac;reg+=4){
+        io->write(io->ctx,reg,0);
+        if(io->read(io->ctx,reg)!=0)return 0;
+    }
+    unsigned reg=0x1000+4*t->queue;
+    uint32_t mask=1u<<t->queue;
+    io->write(io->ctx,reg,mask);
+    return io->read(io->ctx,reg)==mask;
+}
+
 /* Intersect authenticated local rules with existing platform restrictions. */
 static int verified_policy(const ar9285_init_config *c,ar9285_power_policy *p){
     if(!c||!c->policy||c->indoor>1)return 0;
@@ -812,7 +862,7 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
     s->state=AR9285_INIT_POWER;
     /* RF quality and board-dependent power mapping must be verified before
      * the MAC can emit automatic acknowledgements or data frames. */
-    if(!c->verify(c->platform,t->channel,limit))goto error;
+    if(!program_mac_queues(t)||!c->verify(c->platform,t->channel,limit))goto error;
     if(!ar9285_transport_start(t,out))goto error;
     s->state=AR9285_INIT_READY;
     return 1;
