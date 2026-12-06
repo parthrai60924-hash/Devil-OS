@@ -111,3 +111,6 @@ echo "Native immediate and recorded graphics API equivalence and GPU vendor clas
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-scope-test.c kernel/aml.c -o "$tmp/aml-scope-test"
 "$tmp/aml-scope-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-region-test.c kernel/aml.c -o "$tmp/aml-region-test"
+"$tmp/aml-region-test"

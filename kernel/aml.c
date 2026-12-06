@@ -54,18 +54,46 @@ static int integer(cursor *c,uint64_t *v){
     if(!n)return 0;
     *v=0;for(unsigned i=0;i<n;i++){if(!byte(c,&b))return 0;*v|=(uint64_t)b<<(8*i);}return 1;
 }
+void aml_bind_region_io(aml_namespace *ns,const aml_region_io *io){if(ns)ns->io=io;}
+/* Region type 3, Field type 4. ByteAcc/AnyAcc, Preserve only.
+ * All accesses go through caller callbacks; no direct port or MMIO access. */
+static int field_access(const aml_namespace *ns,const aml_object *f,uint64_t *value,int write){
+    if(!ns->io||!ns->io->read||(write&&!ns->io->write)||f->region>=ns->count)return 0;
+    const aml_object *r=&ns->objects[f->region];
+    if(r->method!=3||!f->bit_length||f->bit_length>64||
+       (uint64_t)f->bit_offset+f->bit_length>r->length*8u)return 0;
+    unsigned done=0;uint64_t result=0;
+    while(done<f->bit_length){
+        unsigned pos=f->bit_offset+done,shift=pos%8,take=8-shift;
+        if(take>f->bit_length-done)take=f->bit_length-done;
+        uint8_t mask=(uint8_t)(((1u<<take)-1u)<<shift),byte_value=0;
+        uint64_t address=r->address+pos/8;
+        if(!write||mask!=255){
+            if(!ns->io->read(ns->io->ctx,r->space,address,&byte_value))return 0;
+        }
+        if(write){
+            byte_value=(uint8_t)((byte_value&~mask)|(((*value>>done)<<shift)&mask));
+            if(!ns->io->write(ns->io->ctx,r->space,address,byte_value))return 0;
+        }else result|=(uint64_t)((byte_value&mask)>>shift)<<done;
+        done+=take;
+    }
+    if(!write)*value=result;
+    return 1;
+}
 static int expr(const aml_namespace *,cursor *,frame *,unsigned,aml_value *);
 static int call(const aml_namespace *,const aml_object *,const uint64_t *,unsigned,unsigned *,unsigned,aml_value *);
 static int scalar(const aml_namespace *ns,cursor *c,frame *f,unsigned d,uint64_t *x){
     aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package)return 0;*x=v.item[0];return 1;
 }
-static int target(cursor *c,frame *f,uint64_t v){
+static int target(const aml_namespace *ns,cursor *c,frame *f,uint64_t v){
     uint8_t x;if(!byte(c,&x))return 0;
     if(x==0)return 1;
     if(!f)return 0;
     if(x>=0x60&&x<=0x67){f->local[x-0x60]=v;return 1;}
     if(x>=0x68&&x<0x68+f->argc){f->arg[x-0x68]=v;return 1;}
-    return 0;
+    --c->p;aml_path n;unsigned search;if(!name(c,&n,&search))return 0;
+    const aml_object *o=resolve(ns,&n,search);
+    return o&&o->method==4&&field_access(ns,o,&v,1);
 }
 static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value *v){
     if(d>16||c->p==c->end)return 0;
@@ -85,7 +113,7 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
     if(op==0x80||op==0x92){
         uint64_t a;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a))return 0;
         v->item[0]=op==0x80?~a:(a?0:UINT64_MAX);
-        return op==0x92||target(c,f,v->item[0]);
+        return op==0x92||target(ns,c,f,v->item[0]);
     }
     if(op==0x90||op==0x91){
         uint64_t a,b;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
@@ -93,8 +121,8 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
     }
     if(op==0x78||op==0x85){
         uint64_t a,b;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b)||!b)return 0;
-        if(op==0x78){if(!target(c,f,a%b)||!target(c,f,a/b))return 0;v->item[0]=a/b;}
-        else{v->item[0]=a%b;if(!target(c,f,v->item[0]))return 0;}return 1;
+        if(op==0x78){if(!target(ns,c,f,a%b)||!target(ns,c,f,a/b))return 0;v->item[0]=a/b;}
+        else{v->item[0]=a%b;if(!target(ns,c,f,v->item[0]))return 0;}return 1;
     }
     if(op==0x75||op==0x76){
         uint8_t slot;if(!byte(c,&op)||!byte(c,&slot)||!f)return 0;
@@ -107,13 +135,51 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
     if(op==0x72||op==0x74||op==0x77||op==0x79||op==0x7a||op==0x7b||op==0x7d||op==0x7f||op==0x93||op==0x94||op==0x95){
         uint64_t a,b,r;if(!byte(c,&op)||!scalar(ns,c,f,d+1,&a)||!scalar(ns,c,f,d+1,&b))return 0;
         switch(op){case 0x72:r=a+b;break;case 0x74:r=a-b;break;case 0x77:r=a*b;break;case 0x79:r=b<64?a<<b:0;break;case 0x7a:r=b<64?a>>b:0;break;case 0x7b:r=a&b;break;case 0x7d:r=a|b;break;case 0x7f:r=a^b;break;case 0x93:r=a==b?UINT64_MAX:0;break;case 0x94:r=a>b?UINT64_MAX:0;break;default:r=a<b?UINT64_MAX:0;break;}
-        if(op<0x90&&!target(c,f,r))return 0;
+        if(op<0x90&&!target(ns,c,f,r))return 0;
         v->item[0]=r;return 1;
     }
     aml_path n;unsigned search;if(!name(c,&n,&search))return 0;
-    const aml_object *o=resolve(ns,&n,search);if(!o||o->method==2)return 0;
-    if(o->method){uint64_t args[7];for(unsigned i=0;i<o->argc;i++)if(!scalar(ns,c,f,d+1,&args[i]))return 0;return call(ns,o,args,o->argc,c->budget,d+1,v);}
+    const aml_object *o=resolve(ns,&n,search);if(!o||o->method==2||o->method==3)return 0;
+    if(o->method==4)return field_access(ns,o,&v->item[0],0);
+    if(o->method==1){uint64_t args[7];for(unsigned i=0;i<o->argc;i++)if(!scalar(ns,c,f,d+1,&args[i]))return 0;return call(ns,o,args,o->argc,c->budget,d+1,v);}
     v->count=o->value.count;v->is_package=o->value.is_package;for(unsigned i=0;i<v->count;i++)v->item[i]=o->value.item[i];return 1;
+}
+static int field_bits(cursor *c,unsigned *v){
+    uint8_t x,b;if(!byte(c,&x))return 0;
+    unsigned extra=x>>6;*v=extra?x&15:x&63;
+    if(extra&&(x&0x30))return 0;
+    for(unsigned i=0;i<extra;i++){if(!byte(c,&b))return 0;*v|=(unsigned)b<<(4+8*i);}
+    return 1;
+}
+static int load_region(aml_namespace *ns,cursor *c){
+    aml_path n;uint8_t space;uint64_t address,length;
+    if(ns->count>=AML_MAX_OBJECTS||!name(c,&n,0)||find(ns,&n)||!byte(c,&space)||space>1||
+       !scalar(ns,c,0,0,&address)||!scalar(ns,c,0,0,&length)||!length||length>4096||
+       address>UINT64_MAX-(length-1)||(space==1&&address+length-1>65535))return 0;
+    aml_object *o=&ns->objects[ns->count++];
+    path_copy(&o->path,&n);o->method=3;o->argc=0;o->address=address;o->length=(size_t)length;o->space=space;
+    return 1;
+}
+static int load_field(aml_namespace *ns,cursor *c){
+    cursor p;aml_path n;unsigned search;uint8_t flags;
+    if(!package(c,&p)||!name(&p,&n,&search)||!byte(&p,&flags)||flags>1)return 0;
+    const aml_object *r=resolve(ns,&n,search);if(!r||r->method!=3)return 0;
+    unsigned pos=0;
+    while(p.p!=p.end){
+        unsigned bits;uint8_t x=*p.p;
+        if(x==0){
+            if(!byte(&p,&x)||!field_bits(&p,&bits)||bits>r->length*8u-pos)return 0;
+        }else{
+            path_copy(&n,p.scope);
+            if(ns->count>=AML_MAX_OBJECTS||n.depth>=AML_MAX_DEPTH||!seg(&p,&n.seg[n.depth++])||
+               find(ns,&n)||!field_bits(&p,&bits)||!bits||bits>64||bits>r->length*8u-pos)return 0;
+            aml_object *f=&ns->objects[ns->count++];
+            path_copy(&f->path,&n);f->method=4;f->argc=0;f->region=(unsigned)(r-ns->objects);
+            f->bit_offset=pos;f->bit_length=bits;
+        }
+        pos+=bits;
+    }
+    return 1;
 }
 /* Bounded namespace declarations: Scope and Device containers, Name and
  * Method. Hardware fields and unknown syntax fail closed. Scope reopening
@@ -124,9 +190,14 @@ static int load_terms(aml_namespace *ns,cursor *c,unsigned depth){
         uint8_t op;aml_path n;cursor p;
         if(!byte(c,&op))return 0;
         if(op==0xa3)continue;
-        if(op==0x10||op==0x5b){
-            unsigned device=op==0x5b;
-            if(device&&(!byte(c,&op)||op!=0x82))return 0;
+        if(op==0x5b){
+            if(!byte(c,&op))return 0;
+            if(op==0x80){if(!load_region(ns,c))return 0;continue;}
+            if(op==0x81){if(!load_field(ns,c))return 0;continue;}
+            if(op!=0x82)return 0;
+        }
+        if(op==0x10||op==0x82){
+            unsigned device=op==0x82;
             if(!package(c,&p)||!name(&p,&n,0))return 0;
             const aml_object *old=find(ns,&n);
             if(old&&(device||old->method!=2))return 0;
@@ -153,7 +224,7 @@ static int load_terms(aml_namespace *ns,cursor *c,unsigned depth){
 }
 int aml_load(aml_namespace *ns,const uint8_t *data,size_t len){
     if(!ns)return 0;
-    ns->count=0;
+    ns->count=0;ns->io=0;
     if(!data||len>65536)return 0;
     unsigned budget=65536;cursor c={data,data+len,&budget,0};
     if(load_terms(ns,&c,0))return 1;
@@ -165,7 +236,7 @@ static int execute(const aml_namespace *ns,cursor *c,frame *f,unsigned depth,aml
     while(c->p!=c->end){
         uint8_t op;if(!byte(c,&op))return 0;
         if(op==0xa4)return expr(ns,c,f,depth+1,out)?2:0;
-        if(op==0x70){uint64_t v;if(!scalar(ns,c,f,depth+1,&v)||!target(c,f,v))return 0;continue;}
+        if(op==0x70){uint64_t v;if(!scalar(ns,c,f,depth+1,&v)||!target(ns,c,f,v))return 0;continue;}
         if(op==0xa3)continue;
         if(op==0xa5)return loops?3:0;
         if(op==0x9f)return loops?4:0;
@@ -197,7 +268,8 @@ static int call(const aml_namespace *ns,const aml_object *o,const uint64_t *args
 int aml_eval_path(const aml_namespace *ns,const char *segments,unsigned count,const uint64_t *args,unsigned argc,aml_value *out){
     if(!ns||!segments||!count||count>AML_MAX_DEPTH||!out||argc>7||(argc&&!args))return 0;
     aml_path p;p.depth=count;for(unsigned i=0;i<count;i++)p.seg[i]=key(segments+4*i);
-    const aml_object *o=find(ns,&p);if(!o||o->method==2||argc!=o->argc)return 0;
+    const aml_object *o=find(ns,&p);if(!o||o->method==2||o->method==3||argc!=o->argc)return 0;
+    if(o->method==4){out->count=1;out->is_package=0;return field_access(ns,o,&out->item[0],0);}
     if(!o->method){out->count=o->value.count;out->is_package=o->value.is_package;for(unsigned i=0;i<out->count;i++)out->item[i]=o->value.item[i];return 1;}
     unsigned budget=4096;return call(ns,o,args,argc,&budget,0,out);
 }

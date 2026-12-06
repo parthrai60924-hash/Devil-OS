@@ -2,12 +2,21 @@
 #define DEVIL_AML_H
 #include <stdint.h>
 #include <stddef.h>
-/* Bounded scoped namespace interpreter. No hardware/OperationRegion access. */
+/* Bounded scoped namespace interpreter. Restricted byte-oriented region access through explicit caller policy. */
 enum { AML_MAX_OBJECTS=64, AML_MAX_PACKAGE=8, AML_MAX_DEPTH=8 };
 typedef struct { unsigned count, is_package; uint64_t item[AML_MAX_PACKAGE]; } aml_value;
 typedef struct { unsigned depth;uint32_t seg[AML_MAX_DEPTH]; } aml_path;
-typedef struct { aml_path path; uint8_t method,argc; aml_value value; const uint8_t *body; size_t length; } aml_object;
-typedef struct { unsigned count; aml_object objects[AML_MAX_OBJECTS]; } aml_namespace;
+typedef struct { aml_path path; uint8_t method,argc; aml_value value; const uint8_t *body; size_t length;
+    uint64_t address;unsigned space,region,bit_offset,bit_length;
+} aml_object;
+typedef struct {
+    void *ctx;
+    int (*read)(void *,unsigned,uint64_t,uint8_t *);
+    int (*write)(void *,unsigned,uint64_t,uint8_t);
+} aml_region_io;
+typedef struct { unsigned count; const aml_region_io *io; aml_object objects[AML_MAX_OBJECTS]; } aml_namespace;
+/* Bind only after successful load; caller owns callbacks and authorization. */
+void aml_bind_region_io(aml_namespace *,const aml_region_io *);
 int aml_load(aml_namespace *,const uint8_t *,size_t);
 int aml_eval(const aml_namespace *,const char name[4],const uint64_t *,unsigned,aml_value *);
 /* segments is count consecutive 4-byte NameSegs (no dots). */
