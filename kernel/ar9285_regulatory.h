@@ -33,4 +33,6 @@ typedef struct {
  * On invalid input clears local permissions. Only 20 MHz channels supported. */
 int ar9285_reg_apply(ar9285_power_policy *,const ar9285_reg_country *,unsigned countries,
     const char country[2],int indoor);
+/* Apply only the database embedded by the authenticated build step. */
+int ar9285_reg_apply_verified(ar9285_power_policy *,const char country[2],int indoor);
 #endif
