@@ -149,6 +149,7 @@ void kernel_main(void)
 
     platform_acpi_init();
     if (ehci_probe()) serial_print("USB: EHCI root port inventory available.\r\n");
+    if(boot_option("ehci-test"))ehci_descriptor_test();
     int temp;
     if (cpu_temperature_celsius(&temp)) {
         serial_print("CPU: Intel DTS temperature: ");
@@ -159,6 +160,13 @@ void kernel_main(void)
     unsigned storage = boot_option("ahci-ro") ? BLOCK_AHCI_RO : boot_option("nvme-ro") ? BLOCK_NVME_RO : BLOCK_ATA;
     block_device_select(storage);
     if (storage != BLOCK_ATA) serial_print(block_device_present()?"STORAGE: read-only backend ready.\r\n":"STORAGE: requested backend unavailable.\r\n");
+    if(storage!=BLOCK_ATA&&block_device_present()){
+        uint16_t sector[256];static const char marker[]="DEVILTEST";
+        if(block_device_read(0,sector)){
+            unsigned match=1;for(unsigned i=0;i<sizeof(marker)-1;i++)if(((uint8_t *)sector)[i]!=(uint8_t)marker[i])match=0;
+            if(match)serial_print("STORAGE: test sector marker verified.\r\n");
+        }
+    }
     network_init();
     if(boot_option("network-test")) serial_print(network_dhcp()?"NETWORK: DHCP smoke passed.\r\n":"NETWORK: DHCP smoke failed.\r\n");
     audio_init();

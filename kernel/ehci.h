@@ -4,4 +4,5 @@
 int ehci_probe(void);
 unsigned ehci_port_count(void);
 int ehci_port_connected(unsigned port);
+int ehci_descriptor_test(void);
 #endif

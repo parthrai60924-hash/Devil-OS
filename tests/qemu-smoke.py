@@ -11,6 +11,9 @@ import time
 p = argparse.ArgumentParser()
 p.add_argument("iso")
 p.add_argument("--usb", action="store_true")
+p.add_argument("--mouse", action="store_true")
+p.add_argument("--ehci", action="store_true")
+p.add_argument("--storage", choices=["ahci","nvme"])
 p.add_argument("--gpu", action="store_true")
 p.add_argument("--net", choices=["rtl8139", "virtio"])
 a = p.parse_args()
@@ -23,8 +26,20 @@ with tempfile.TemporaryDirectory() as td:
            "-serial", "file:" + str(log), "-monitor", "none",
            "-qmp", "unix:" + sock + ",server=on,wait=off", "-nic", "none",
            "-no-reboot", "-no-shutdown"]
-    if a.usb:
-        cmd += ["-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0"]
+    if a.usb or a.mouse:
+        cmd += ["-device", "qemu-xhci,id=xhci", "-device", ("usb-mouse" if a.mouse else "usb-kbd")+",bus=xhci.0"]
+    if a.ehci or a.storage:
+        disk=pathlib.Path(td)/"test.img"
+        with disk.open("wb") as f:
+            f.write(b"DEVILTEST")
+            f.truncate(64*1024*1024)
+        cmd += ["-drive", "if=none,id=fixture,format=raw,file="+str(disk)+",snapshot=on"]
+        if a.ehci:
+            cmd += ["-device","usb-ehci,id=ehci","-device","usb-storage,bus=ehci.0,drive=fixture"]
+        elif a.storage=="ahci":
+            cmd += ["-device","ich9-ahci,id=ahci","-device","ide-hd,bus=ahci.0,drive=fixture"]
+        else:
+            cmd += ["-device","nvme,drive=fixture,serial=DEVILTEST"]
     if a.gpu:
         cmd += ["-device", "virtio-gpu-pci"]
     if a.net:
@@ -50,8 +65,14 @@ with tempfile.TemporaryDirectory() as td:
         if a.net:
             wait_for("NETWORK: DHCP smoke passed.", 5)
             print("QEMU "+a.net+" DHCP smoke passed")
-        if a.usb:
-            wait_for("USB: xHCI boot keyboard configured.", 2)
+        if a.ehci:
+            wait_for("USB: EHCI high-speed device descriptor received.", 5)
+            print("QEMU EHCI descriptor smoke passed")
+        if a.storage:
+            wait_for("STORAGE: test sector marker verified.", 5)
+            print("QEMU "+a.storage+" read smoke passed")
+        if a.usb or a.mouse:
+            wait_for("USB: xHCI boot "+("mouse" if a.mouse else "keyboard")+" configured.", 2)
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(5)
                 s.connect(sock)
@@ -70,8 +91,13 @@ with tempfile.TemporaryDirectory() as td:
                         if "return" in res:
                             return res["return"]
                 qmp("qmp_capabilities")
-                qmp("human-monitor-command", {"command-line": "sendkey a 200"})
-                wait_for("USB: xHCI boot keyboard key report received.", 10)
+                if a.mouse:
+                    qmp("human-monitor-command", {"command-line": "mouse_move 24 16"})
+                    wait_for("USB: xHCI boot mouse movement report received.", 10)
+                    print("QEMU USB mouse smoke passed")
+                else:
+                    qmp("human-monitor-command", {"command-line": "sendkey a 200"})
+                    wait_for("USB: xHCI boot keyboard key report received.", 10)
         print("QEMU USB keyboard smoke passed" if a.usb else "QEMU desktop boot smoke passed")
     finally:
         vm.terminate()

@@ -247,6 +247,9 @@ void xhci_poll(void){
             unsigned pressed=0;for(unsigned j=2;j<n;j++)pressed|=bytes[j];
             if(pressed){first_report|=2;serial_print("USB: xHCI boot keyboard key report received.\r\n");}
         }
+        if(valid&&report_protocol==2&&n>=3&&(bytes[1]||bytes[2])&&!(first_report&4)){
+            first_report|=4;serial_print("USB: xHCI boot mouse movement report received.\r\n");
+        }
         arm_report();
     }
 }
