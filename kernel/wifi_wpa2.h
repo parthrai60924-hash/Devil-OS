@@ -13,4 +13,5 @@ typedef struct {
 int wifi_wpa2_begin(wifi_wpa2 *,const uint8_t *,const uint8_t *,const uint8_t *,const uint8_t *,const uint8_t *,size_t,const uint8_t *,size_t);
 size_t wifi_wpa2_step(wifi_wpa2 *,const uint8_t *,size_t,uint8_t *,size_t);
 void wifi_wpa2_clear(wifi_wpa2 *);
+int wifi_wpa2_begin_random(wifi_wpa2 *,const uint8_t *,const uint8_t *,const uint8_t *,const uint8_t *,size_t,const uint8_t *,size_t);
 #endif
