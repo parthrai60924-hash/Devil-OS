@@ -1,9 +1,11 @@
 #include "smbus.h"
 #include "pci.h"
 static uint16_t base;
+static int timed_out;
 static uint8_t rd(unsigned reg){uint8_t v;__asm__ volatile("inb %w1,%0":"=a"(v):"Nd"((uint16_t)(base+reg)));return v;}
 static void wr(unsigned reg,uint8_t v){__asm__ volatile("outb %0,%w1"::"a"(v),"Nd"((uint16_t)(base+reg)):"memory");}
 int smbus_init(void){
+    if(timed_out)return 0;
     if(base)return 1;
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
@@ -33,5 +35,5 @@ int smbus_read_byte(uint8_t addr,uint8_t cmd,uint8_t *v){
         __asm__ volatile("pause");
     }
     /* Do not retry a timed-out controller until reboot. */
-    base=0;return 0;
+    timed_out=1;base=0;return 0;
 }

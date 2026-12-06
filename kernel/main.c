@@ -19,6 +19,8 @@
 #include "vga.h"
 #include "pci.h"
 #include "xhci.h"
+#include "ehci.h"
+#include "cpu_power.h"
 
 __attribute__((used, section(".requests_start")))
 static volatile uint64_t request_start_marker[4] = {
@@ -145,6 +147,13 @@ void kernel_main(void)
         serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
 
     platform_acpi_init();
+    if (ehci_probe()) serial_print("USB: EHCI root port inventory available.\r\n");
+    int temp;
+    if (cpu_temperature_celsius(&temp)) {
+        serial_print("CPU: Intel DTS temperature: ");
+        if (temp < 0) { serial_write_char('-'); temp=-temp; }
+        print_number((uint64_t)temp); serial_print(" C\r\n");
+    }
     xhci_init(xhci_test_requested());
     network_init();
     audio_init();
@@ -192,7 +201,8 @@ void kernel_main(void)
             shell_handle_key(key);
         }
 
-        if (mouse_poll()) {
+        int mouse_event = mouse_poll();
+        if (mouse_event) {
             gui_handle_mouse(
                 mouse_get_x(),
                 mouse_get_y(),

@@ -76,8 +76,21 @@ isr_common:
     movq 128(%r12), %rsi
     movq 136(%r12), %rdx
 
+    /* Only recover a GP(0) at our exact guarded RDMSR instruction. */
+    cmpq $13, %rdi
+    jne 1f
+    testq %rsi, %rsi
+    jne 1f
+    leaq .Lsafe_rdmsr_instruction(%rip), %rax
+    cmpq %rax, %rdx
+    jne 1f
+    leaq .Lsafe_rdmsr_failed(%rip), %rax
+    movq %rax, 136(%r12)
+    jmp 2f
+1:
     andq $-16, %rsp
     call interrupt_handler
+2:
 
     movq %r12, %rsp
 
@@ -149,5 +162,22 @@ irq0_stub:
 .global apic_spurious_stub
 apic_spurious_stub:
     iretq
+
+/* int x86_read_msr_safe(uint32_t number, uint64_t *out) */
+.global x86_read_msr_safe
+x86_read_msr_safe:
+    testq %rsi, %rsi
+    jz .Lsafe_rdmsr_failed
+    movl %edi, %ecx
+.Lsafe_rdmsr_instruction:
+    rdmsr
+    shlq $32, %rdx
+    orq %rdx, %rax
+    movq %rax, (%rsi)
+    movl $1, %eax
+    ret
+.Lsafe_rdmsr_failed:
+    xorl %eax, %eax
+    ret
 
 .section .note.GNU-stack,"",@progbits

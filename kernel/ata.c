@@ -584,6 +584,7 @@ typedef struct {
 static int nvme_wait_ready(volatile uint32_t *regs, int ready, uint64_t timeout)
 {
     uint64_t first = timer_get_ticks();
+    unsigned spins=10000000;
     do {
         uint32_t status = regs[NVME_CSTS / 4];
         if (status == UINT32_MAX || (ready && (status & NVME_FATAL)))
@@ -591,7 +592,7 @@ static int nvme_wait_ready(volatile uint32_t *regs, int ready, uint64_t timeout)
         if ((status & NVME_READY) == (unsigned)ready)
             return 1;
         __asm__ volatile ("pause");
-    } while (timer_get_ticks() - first < timeout);
+    } while (--spins && timer_get_ticks() - first < timeout);
     return 0;
 }
 
@@ -615,6 +616,7 @@ static int nvme_command(nvme_queue_t *queue, unsigned opcode, uint32_t namespace
 
     uint64_t first = timer_get_ticks();
     volatile uint32_t *completion = queue->completions + queue->head * 4;
+    unsigned spins=10000000;
     do {
         uint32_t status = completion[3];
         if (((status >> 16) & 1) == queue->phase) {
@@ -626,7 +628,7 @@ static int nvme_command(nvme_queue_t *queue, unsigned opcode, uint32_t namespace
             return (status & 0xffff) == command_id && !(status & 0x1ffe0000u);
         }
         __asm__ volatile ("pause");
-    } while (timer_get_ticks() - first < 200);
+    } while (--spins && timer_get_ticks() - first < 200);
     return 0;
 }
 

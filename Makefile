@@ -21,6 +21,8 @@ LDFLAGS = -m elf_x86_64 -nostdlib -static \
 OBJECTS = build/kernel/main.o \
           build/kernel/serial.o \
           build/kernel/cpu.o \
+          build/kernel/cpu_power.o \
+          build/kernel/ehci.o \
           build/kernel/memory.o \
           build/kernel/vga.o \
           build/kernel/framebuffer.o \
