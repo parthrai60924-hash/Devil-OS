@@ -12,4 +12,11 @@ const char *ar9285_status(void);
 const ar9285_info *ar9285_get_info(void);
 /* Explicit reset only; requires quiescent controller and working timer. */
 int ar9285_reset(unsigned mode);
+/* Raw 4K EEPROM CTL entries, not authorization to transmit. */
+#define AR9285_CTL_COUNT 12
+#define AR9285_CTL_EDGES 4
+typedef struct { uint8_t fbin, power_half_dbm, flags; } ar9285_ctl_edge;
+typedef struct { uint8_t index, count; ar9285_ctl_edge edge[AR9285_CTL_EDGES]; } ar9285_ctl_entry;
+typedef struct { unsigned count; ar9285_ctl_entry entry[AR9285_CTL_COUNT]; } ar9285_ctl_table;
+int ar9285_eeprom_read_ctl(ar9285_read_word,void *,ar9285_ctl_table *);
 #endif
