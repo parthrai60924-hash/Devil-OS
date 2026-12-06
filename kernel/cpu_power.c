@@ -98,17 +98,40 @@ int cpu_amd_read_cppc(cpu_amd_cppc_info *out){
 
 /* Opt-in autonomous mode on the current CPU only. Preserve all firmware
  * limits, EPP and extension bits. Never change boost, voltage or CPPC enable. */
-int cpu_enable_amd_cppc_auto(void){
+int cpu_amd_set_desired(unsigned desired){
     uint64_t cap,req,readback;
     if(!amd_cppc_read(&cap,&req))return 0;
     unsigned low=cap&255,high=(cap>>24)&255,max=req&255,min=(req>>8)&255;
     unsigned nonlinear=(cap>>8)&255,nominal=(cap>>16)&255;
     if(!low||low>nonlinear||nonlinear>nominal||nominal>high||
-       min<low||max>high||min>max)return 0;
-    uint64_t updated=req&~(UINT64_C(255)<<16);
+       min<low||max>high||min>max||
+       (desired&&(desired<min||desired>max)))return 0;
+    uint64_t updated=(req&~(UINT64_C(255)<<16))|((uint64_t)desired<<16);
     if(updated==req)return 1;
     return x86_write_amd_cppc_request_safe(updated)&&
         x86_read_msr_safe(AMD_REQUEST,&readback)&&readback==updated;
+}
+int cpu_enable_amd_cppc_auto(void){return cpu_amd_set_desired(0);}
+
+/* Same logical CPU; request only within live firmware bounds. */
+int cpu_amd_governor_target(const cpu_amd_cppc_info *info,unsigned pressure,unsigned *out){
+    if(!info||!out||pressure>1000||!info->min||info->min>info->max||
+       info->max>255||info->min<info->lowest||info->max>info->highest)return 0;
+    *out=info->min+((info->max-info->min)*pressure+500)/1000;
+    return 1;
+}
+int cpu_amd_governor_update(unsigned pressure){
+    cpu_amd_cppc_info info;unsigned target;
+    return cpu_amd_read_cppc(&info)&&cpu_amd_governor_target(&info,pressure,&target)&&
+        cpu_amd_set_desired(target);
+}
+/* Actual/reference frequency percentage; not utilization. */
+int cpu_perf_ratio_percent(uint64_t a0,uint64_t r0,uint64_t a1,uint64_t r1,unsigned *out){
+    uint64_t a=a1-a0,r=r1-r0;
+    if(!out||!r||a>UINT64_MAX/100||r>UINT64_MAX/100)return 0;
+    uint64_t ratio=a*100/r;
+    if(ratio>1000)return 0;
+    *out=(unsigned)ratio;return 1;
 }
 void cpu_idle_once(void){
     uint64_t f;__asm__ volatile("pushfq; popq %0":"=r"(f));
