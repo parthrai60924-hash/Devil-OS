@@ -98,6 +98,22 @@ int main(void){
     assert(amd_zen_tctl_decode((400u<<21)|(1u<<19),&temp)&&temp==1000);
     assert(!amd_zen_tctl_decode(UINT32_MAX,&temp)&&temp==1000);
     assert(!amd_zen_tctl_decode(2047u<<21,&temp)&&temp==1000);
+    cpu_power_saved_policy saved;
+    assert(cpu_amd_set_desired(96)&&cpu_power_policy_save(&saved));
+    assert(saved.kind==CPU_POLICY_AMD_CPPC&&saved.desired==96);
+    assert(cpu_amd_set_desired(120));
+    apic_id=1;assert(!cpu_power_policy_restore(&saved));apic_id=0;
+    assert(cpu_power_policy_restore(&saved)&&((request>>16)&255)==96);
+    request=0xa06070b0u;assert(!cpu_power_policy_restore(&saved));
+    request=0xa06030b0u;
+    cppc=0;
+    unsigned hi,lo;
+    assert(cpu_amd_legacy_bounds(&hi,&lo)&&hi==1&&lo==5);
+    assert(!cpu_amd_legacy_switch(0,10)&&!cpu_amd_legacy_switch(6,10)&&legacy_writes==0);
+    assert(cpu_amd_legacy_switch(4,10)&&legacy_status==4&&legacy_writes==1);
+    assert(cpu_power_policy_save(&saved)&&saved.kind==CPU_POLICY_AMD_LEGACY&&saved.desired==4);
+    assert(cpu_amd_legacy_switch(2,10)&&cpu_power_policy_restore(&saved)&&legacy_status==4);
+    legacy_stall=1;assert(!cpu_amd_legacy_switch(3,3)&&legacy_status==4);
     vendor=0;assert(!cpu_power_capabilities().aperf_mperf);
     return 0;
 }
