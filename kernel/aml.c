@@ -303,6 +303,16 @@ int aml_eval_path(const aml_namespace *ns,const char *segments,unsigned count,co
 int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out){
     return aml_eval_path(ns,n,1,args,argc,out);
 }
+int aml_eval_optional_method(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out,int *called){
+    if(called)*called=0;
+    if(!ns||!n||!out||argc>7||(argc&&!args))return 0;
+    aml_path p={0};p.depth=1;p.seg[0]=key(n);
+    const aml_object *o=find(ns,&p);
+    if(!o)return 1;
+    if(o->method!=1||argc!=o->argc)return 0;
+    if(called)*called=1;
+    unsigned budget=4096;return call(ns,o,args,argc,&budget,0,out);
+}
 int aml_sleep_types(const aml_namespace *ns,unsigned state,unsigned *a,unsigned *b){
     if(state>5||!a||!b)return 0;
     char n[]={'_','S',(char)('0'+state),'_'};aml_value v;
