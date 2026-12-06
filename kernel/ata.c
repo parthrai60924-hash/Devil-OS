@@ -297,7 +297,7 @@ static int ahci_wait(volatile uint32_t *reg, uint32_t mask)
 }
 
 static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
-                         uint64_t physical, uint8_t command)
+                         uint64_t physical, uint8_t command, uint32_t lba)
 {
     if (!ahci_wait(&port[AHCI_TFD], 0x88))
         return 0;
@@ -311,7 +311,8 @@ static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
     page[3] = (physical + 1280) >> 32;
     table[0] = 0x8027u | ((uint32_t)command << 16);
     if (command == 0x25) {
-        table[1] = 1u << 30; /* LBA mode, sector zero. */
+        table[1] = (1u << 30) | (lba & 0xffffffu);
+        table[2] = lba >> 24;
         table[3] = 1;       /* Read one logical sector. */
     }
     table[32] = (uint32_t)(physical + 2048);
@@ -323,7 +324,7 @@ static int ahci_transfer(volatile uint32_t *port, volatile uint32_t *page,
            !(port[AHCI_TFD] & 1u) && page[1] == 512;
 }
 
-static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t *checksum)
+static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t lba, uint16_t *out, uint32_t *checksum)
 {
     uint32_t command = port[AHCI_CMD];
     if (port[AHCI_CI] || port[AHCI_SACT] || (port[AHCI_TFD] & 0x88))
@@ -356,21 +357,23 @@ static int ahci_read_diagnostic(volatile uint32_t *port, uint32_t *checksum)
     port[AHCI_CMD] |= 1u;
     uint32_t interrupts = port[5];
     port[5] = 0; /* Poll command completion. */
-    int ok = ahci_transfer(port, page, physical, 0xec);
+    int ok = ahci_transfer(port, page, physical, 0xec, 0);
     if (ok) {
         volatile uint16_t *identify = (volatile uint16_t *)(page + 512);
-        ok = (identify[83] & (1u << 10)) != 0;
+        uint64_t capacity = (uint64_t)identify[100] | (uint64_t)identify[101]<<16 | (uint64_t)identify[102]<<32 | (uint64_t)identify[103]<<48;
+        ok = (identify[83] & (1u << 10)) != 0 && lba < capacity;
         if ((identify[106] & 0xd000u) == 0x5000u)
             ok = ok && identify[117] == 256 && identify[118] == 0;
     }
     if (ok)
-        ok = ahci_transfer(port, page, physical, 0x25);
+        ok = ahci_transfer(port, page, physical, 0x25, lba);
     if (ok) {
         volatile uint8_t *bytes = (volatile uint8_t *)(page + 512);
         uint32_t sum = 0;
         for (unsigned i = 0; i < 512; i++)
             sum += bytes[i];
-        *checksum = sum;
+        if (checksum) *checksum = sum;
+        if (out) for (unsigned i=0;i<256;i++) out[i]=(uint16_t)bytes[2*i]|(uint16_t)bytes[2*i+1]<<8;
     }
 
     port[AHCI_CMD] &= ~1u;
@@ -392,7 +395,7 @@ fail_before_dma:
     return 0;
 }
 
-int ata_ahci_test(uint32_t *checksum)
+static int ahci_read(uint32_t lba, uint16_t *out, uint32_t *checksum)
 {
     static volatile uint32_t *controller;
     if (!controller) {
@@ -420,7 +423,7 @@ int ata_ahci_test(uint32_t *checksum)
             continue;
         volatile uint32_t *port = controller + 64 + 32 * i;
         if ((port[AHCI_SSTS] & 0xf) == 3 && port[AHCI_SIG] == 0x101)
-            return ahci_read_diagnostic(port, checksum);
+            return ahci_read_diagnostic(port, lba, out, checksum);
     }
     return 0;
 }
@@ -627,12 +630,12 @@ static int nvme_command(nvme_queue_t *queue, unsigned opcode, uint32_t namespace
     return 0;
 }
 
-int ata_nvme_test(uint32_t *checksum)
+static int nvme_read(uint32_t lba, uint16_t *out, uint32_t *checksum)
 {
     static const pci_device_t *controller;
     static volatile uint32_t *regs;
     static int failed_reset;
-    if (!checksum || failed_reset)
+    if ((!checksum && !out) || failed_reset)
         return 0;
 
     if (!regs) {
@@ -703,19 +706,20 @@ int ata_nvme_test(uint32_t *checksum)
     unsigned block_shift = data[descriptor + 2];
     if (!(pages[4 * page_words] || pages[4 * page_words + 1]) ||
         format > data[25] || data[descriptor] || data[descriptor + 1] ||
-        (data[29] & 7) || block_shift < 9 || block_shift > 12)
+        (data[29] & 7) || block_shift != 9 || (uint64_t)lba >= ((uint64_t)pages[4 * page_words] | (uint64_t)pages[4 * page_words + 1]<<32))
         goto reset;
 
     uint32_t queue_options = ((NVME_QUEUE_ENTRIES - 1) << 16) | 1;
     if (!nvme_command(&admin, NVME_CREATE_CQ, 0, io_completion, queue_options, 1) ||
         !nvme_command(&admin, NVME_CREATE_SQ, 0, io_submission, queue_options, (1u << 16) | 1) ||
-        !nvme_command(&io, NVME_READ, NVME_NAMESPACE, buffer, 0, 0))
+        !nvme_command(&io, NVME_READ, NVME_NAMESPACE, buffer, lba, 0))
         goto reset;
 
     uint32_t sum = 0;
     for (unsigned i = 0; i < 512; i++)
         sum += data[i];
-    *checksum = sum;
+    if (checksum) *checksum = sum;
+    if (out) for (unsigned i=0;i<256;i++) out[i]=(uint16_t)data[2*i]|(uint16_t)data[2*i+1]<<8;
     ok = 1;
 
 reset:
@@ -734,3 +738,9 @@ unsafe:
     failed_reset = 1;
     return 0;
 }
+
+/* Read-only access, using the existing diagnostic controller ownership path. */
+int ata_ahci_test(uint32_t *sum) { return sum && ahci_read(0,0,sum); }
+int ata_nvme_test(uint32_t *sum) { return sum && nvme_read(0,0,sum); }
+int ata_ahci_read_sector(uint32_t lba,uint16_t *out) { return out && ahci_read(lba,out,0); }
+int ata_nvme_read_sector(uint32_t lba,uint16_t *out) { return out && nvme_read(lba,out,0); }

@@ -45,6 +45,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/pci.o \
           build/kernel/e1000.o \
           build/kernel/rtl8139.o \
+          build/kernel/virtio_net.o \
           build/kernel/usb_boot_input.o \
           build/kernel/thermal_decode.o \
           build/kernel/dhcp.o \

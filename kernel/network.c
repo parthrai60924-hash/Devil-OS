@@ -3,6 +3,7 @@
 #include "network.h"
 #include "e1000.h"
 #include "rtl8139.h"
+#include "virtio_net.h"
 static int backend;
 #include "pci.h"
 #include "serial.h"
@@ -26,7 +27,7 @@ void network_probe(void)
         const pci_device_t *device = pci_device_get(i);
         if (device->class_code != 0x02 || device->subclass != 0)
             continue;
-        if (!selected_adapter || (device->vendor_id == 0x10ec && device->device_id == 0x8139))
+        if (!selected_adapter || (device->vendor_id == 0x10ec && device->device_id == 0x8139) || (device->vendor_id == 0x1af4 && device->device_id == 0x1000))
             selected_adapter = device;
         if (device->vendor_id == 0x8086 && device->device_id == 0x100e) {
             selected_adapter = device;
@@ -54,6 +55,9 @@ void network_init(void)
     } else if (selected_adapter->vendor_id == 0x8086 && selected_adapter->device_id == 0x100e) {
         if (e1000_init(selected_adapter)) { backend = 1; status = "E1000 PACKET I/O READY"; }
         else status = "E1000 INITIALIZATION FAILED";
+    } else if (selected_adapter->vendor_id == 0x1af4 && selected_adapter->device_id == 0x1000) {
+        if (virtio_net_init(selected_adapter)) { backend=3; status="VIRTIO NET PACKET I/O READY"; }
+        else status="VIRTIO NET INITIALIZATION FAILED";
     } else status = "DRIVER UNAVAILABLE";
 
     serial_print("NETWORK: ");
@@ -106,6 +110,6 @@ void network_format_ipv4(uint32_t address, char out[16])
     *p = 0;
 }
 
-const uint8_t *network_mac(void) { return backend==1?e1000_mac():backend==2?rtl8139_mac():0; }
-int network_send(const uint8_t *p,unsigned n) { return backend==1?e1000_send(p,n):backend==2?rtl8139_send(p,n):0; }
-unsigned network_receive(uint8_t *p,unsigned n) { return backend==1?e1000_receive(p,n):backend==2?rtl8139_receive(p,n):0; }
+const uint8_t *network_mac(void) { return backend==1?e1000_mac():backend==2?rtl8139_mac():backend==3?virtio_net_mac():0; }
+int network_send(const uint8_t *p,unsigned n) { return backend==1?e1000_send(p,n):backend==2?rtl8139_send(p,n):backend==3?virtio_net_send(p,n):0; }
+unsigned network_receive(uint8_t *p,unsigned n) { return backend==1?e1000_receive(p,n):backend==2?rtl8139_receive(p,n):backend==3?virtio_net_receive(p,n):0; }
