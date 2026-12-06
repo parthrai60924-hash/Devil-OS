@@ -37,6 +37,9 @@ OBJECTS = build/kernel/main.o \
           build/kernel/virtio_gpu.o \
           build/kernel/gpu3d_protocol.o \
           build/kernel/soft3d.o \
+          build/kernel/gfx_api.o \
+          build/kernel/gpu_inventory.o \
+          build/kernel/gpu_inventory_report.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \

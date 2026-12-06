@@ -105,3 +105,6 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/soft3d-test.c kernel/soft3d.c -o "$tmp/soft3d-test"
 "$tmp/soft3d-test"
 echo "Native CPU triangle rasterizer, vertex/fragment callback, texture and depth tests passed."
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gfx-api-test.c kernel/gfx_api.c kernel/soft3d.c kernel/gpu_inventory.c -o "$tmp/gfx-api-test"
+"$tmp/gfx-api-test"
+echo "Native immediate and recorded graphics API equivalence and GPU vendor classification tests passed."

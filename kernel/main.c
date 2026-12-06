@@ -22,6 +22,7 @@
 #include "virtio_gpu.h"
 #include "gpu3d.h"
 #include "soft3d.h"
+#include "gpu_inventory.h"
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
@@ -190,6 +191,7 @@ void kernel_main(void)
         if(audio_test_input(&peak))serial_print("AUDIO: capture DMA smoke passed.\r\n");
         if(peak)serial_print("AUDIO: nonzero input samples received.\r\n");
     }
+    if(boot_option("gpu-inventory"))gpu_inventory_report();
     vga_init();
     if((boot_option("gpu-test")||boot_option("gpu3d-test"))&&virtio_gpu_init()) {
         mouse_set_bounds((int)framebuffer_width(),(int)framebuffer_height());

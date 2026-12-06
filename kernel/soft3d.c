@@ -67,8 +67,8 @@ int soft3d_draw(soft3d_target *t,const soft3d_pipeline *p,const soft3d_vertex *v
 }
 int soft3d_demo(uint32_t *rgb,uint32_t *depth,size_t cap){
     soft3d_target t={rgb,depth,64,64,cap};
-    const soft3d_vertex v[]={{4,4,1000,0,0,0xffffff},{60,8,1000,65535,0,0xffffff},{8,60,1000,0,65535,0xffffff},
+    static const soft3d_vertex v[]={{4,4,1000,0,0,0xffffff},{60,8,1000,65535,0,0xffffff},{8,60,1000,0,65535,0xffffff},
         {16,16,100,0,0,0xff0000},{48,16,100,0,0,0x00ff00},{16,48,100,0,0,0x0000ff}};
-    const uint16_t idx[]={0,1,2,3,4,5};
+    static const uint16_t idx[]={0,1,2,3,4,5};
     return soft3d_clear(&t,0x101820)&&soft3d_draw(&t,0,v,6,idx,6)&&depth[20*64+20]==100&&rgb[0]==0x101820;
 }
