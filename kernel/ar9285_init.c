@@ -14,6 +14,64 @@ static int program_station_mac(const ar9285_reset_io *io,const ar9285_info *b){
     io->write(io->ctx,0x8004,hi);
     return io->read(io->ctx,0x8000)==lo&&io->read(io->ctx,0x8004)==hi;
 }
+/* AR9285 4K EEPROM modal baseband configuration (20 MHz).
+ * Layout/register reference: Linux ath9k eeprom.h, eeprom_4k.c,
+ * ar9002_phy.h. Analog bias and synthesizer setup remain platform-owned.
+ * Apply only after the platform's initial PHY register table. */
+static uint32_t modal_le32(const uint8_t *p){
+    return (uint32_t)p[0]|((uint32_t)p[1]<<8)|
+        ((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+static int program_board_baseband(const ar9285_init_config *c,const ar9285_info *b){
+    const ar9285_reset_io *io=&c->transport->engine->io;
+    uint8_t raw[376];uint16_t w,checksum=0;
+    if(b->revision!=2||!c->eeprom(c->eeprom_ctx,0,&w)||w!=0xa55a)return 0;
+    for(unsigned i=0;i<188;i++){
+        if(!c->eeprom(c->eeprom_ctx,64+i,&w))return 0;
+        checksum^=w;raw[2*i]=(uint8_t)w;raw[2*i+1]=(uint8_t)(w>>8);
+    }
+    if(checksum!=0xffff||raw[0]!=120||raw[1]!=1||
+       (raw[4]|((unsigned)raw[5]<<8))!=b->version||
+       raw[18]!=1||raw[19]!=1)return 0;
+    for(unsigned i=0;i<6;i++)if(raw[12+i]!=b->mac[i])return 0;
+    const uint8_t *m=raw+52;
+    unsigned minor=b->version&0xfff;
+    unsigned atten=minor>=3?m[10]:23;
+    if(m[9]>127||atten>127||m[11]>127||
+       (minor>=3&&(m[31]>63||m[32]>31||m[34]>63||m[35]>31)))return 0;
+    uint32_t gain=(atten<<7)|((uint32_t)m[11]<<14);
+    uint32_t extra=(uint32_t)m[31]|((uint32_t)m[32]<<12)|
+        ((uint32_t)m[34]<<6)|((uint32_t)m[35]<<17);
+    struct setting {unsigned reg;uint32_t mask,value;} settings[]={
+        {0x9964,UINT32_MAX,modal_le32(m+4)},
+        {0x9960,0,modal_le32(m)},
+        {0x9920,0x7ffu,((uint32_t)(m[22]&63)<<5)|(m[23]&31)},
+        {0x9848,0x001fff80u,gain},{0xa848,0x001fff80u,gain},
+        {0xa20c,0x003fffffu,extra},{0xb20c,0x003fffffu,extra},
+        {0x9844,0x3f80u,(uint32_t)m[9]<<7},
+        {0x9850,0xffu,m[12]},
+        {0x9828,0xff0000u,(uint32_t)m[16]<<16},
+        {0x9834,UINT32_MAX,((uint32_t)m[15]*0x01010000u)|((uint32_t)m[17]*0x101u)},
+        {0x9864,0xff000u,(uint32_t)m[18]<<12},
+        {0x99b8,0xffu,m[18]},
+        {0x9824,0xffffu,(uint32_t)m[28]|((uint32_t)m[29]<<8)}
+    };
+    uint32_t values[sizeof(settings)/sizeof(settings[0])];
+    if(io->read(io->ctx,0x0840)!=0||
+       (io->read(io->ctx,8)&4u)||(io->read(io->ctx,0x7044)&15u)!=2)return 0;
+    for(unsigned i=0;i<sizeof(settings)/sizeof(settings[0]);i++){
+        if(minor<3&&(i==5||i==6))continue;
+        uint32_t old=io->read(io->ctx,settings[i].reg);
+        if(old==UINT32_MAX)return 0;
+        values[i]=(old&~settings[i].mask)|settings[i].value;
+    }
+    for(unsigned i=0;i<sizeof(settings)/sizeof(settings[0]);i++){
+        if(minor<3&&(i==5||i==6))continue;
+        io->write(io->ctx,settings[i].reg,values[i]);
+        if(io->read(io->ctx,settings[i].reg)!=values[i])return 0;
+    }
+    return 1;
+}
 /* Serialized, explicit initialization entry point. Never start DMA before
  * authenticated policy, board setup, calibration and RF verification. */
 int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_transport *out){
@@ -41,7 +99,7 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
     if(!ar9285_reset_sequence(io,AR9285_RESET_WARM))goto error;
     s->state=AR9285_INIT_RESET;
     if(!c->board_setup(c->platform,&b,&tables,t->channel)||
-       !program_station_mac(io,&b))goto error;
+       !program_board_baseband(c,&b)||!program_station_mac(io,&b))goto error;
     s->state=AR9285_INIT_BOARD;
     if(!ar9285_cl_calibrate(io,rev,c->ht!=0)||
        !ar9285_pa_calibrate(io,rev,c->high_power,&s->pa_offset)||
