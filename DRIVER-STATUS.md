@@ -103,3 +103,5 @@ Run 47630750630 build passed and QEMU USB keyboard step including SuperSpeed fix
 Run 47630750630 completed successfully including SuperSpeed fixture sector read; run 47631080202 build confirmed restricted AML OperationRegion and Field callback tests passed. Added USB read-only block backend with stale mount rejection and strict QEMU marker; new tests pending. Actual S3 entry and hardware wake, full CPU restoration, comprehensive USB support remain unfinished.
 
 Run 47631272358 passed all configured jobs including S3 transaction mock platform tests and AML region tests. Run 47631503823 build passed USB block backend fixture tests; VM job was still in progress. Extended xHCI read-only BOT to USB 2.0 HighSpeed and FullSpeed, with a new strict HighSpeed QEMU case. Physical S3 and complete USB protocol coverage are not verified or complete.
+
+USB HighSpeed storage integration passed run 47631855828 USB test step. Added bounded multi-sector read and strictly marked disposable USB fixture write/flush/readback commands and tests. New verification pending; not general writable USB storage or full protocol coverage.

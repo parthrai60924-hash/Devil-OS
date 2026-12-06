@@ -17,6 +17,7 @@ p.add_argument("--usb-multi", action="store_true")
 p.add_argument("--usb-hub", action="store_true")
 p.add_argument("--usb-super", action="store_true")
 p.add_argument("--usb-high", action="store_true")
+p.add_argument("--usb-write", action="store_true")
 p.add_argument("--ehci", action="store_true")
 p.add_argument("--ehci-bulk", action="store_true")
 p.add_argument("--storage", choices=["ahci","nvme"])
@@ -37,14 +38,16 @@ with tempfile.TemporaryDirectory() as td:
            "-serial", "file:" + str(log), "-monitor", "none",
            "-qmp", "unix:" + sock + ",server=on,wait=off", "-nic", "none",
            "-no-reboot", "-no-shutdown"]
-    if a.usb_multi or a.usb_hub or a.usb_super or a.usb_high:
+    if a.usb_multi or a.usb_hub or a.usb_super or a.usb_high or a.usb_write:
         cmd += ["-device", "qemu-xhci,id=xhci,p2=8,p3=4" if a.usb_high else "qemu-xhci,id=xhci"]
         if a.usb_hub:
             cmd += ["-device","usb-hub,bus=xhci.0,port=1","-device","usb-kbd,bus=xhci.0,port=1.1","-device","usb-mouse,bus=xhci.0,port=1.2"]
-        elif a.usb_super or a.usb_high:
+        elif a.usb_super or a.usb_high or a.usb_write:
             fixture=pathlib.Path(td)/"usb3.img"
             with fixture.open("wb") as f:
-                f.write(b"DEVIL-XHCI-READ-TEST")
+                f.write(b"DEVIL-XHCI-DISPOSABLE-WRITE-V1" if a.usb_write else b"DEVIL-XHCI-READ-TEST")
+                f.seek(512)
+                f.write(b"DEVIL-XHCI-SECOND-SECTOR")
                 f.truncate(8*1024*1024)
             cmd += ["-drive","if=none,id=usb3fixture,format=raw,file="+str(fixture)+",snapshot=on","-device","usb-storage,bus=xhci.0,drive=usb3fixture"+(",port=5" if a.usb_high else "")]
         else:
@@ -111,11 +114,15 @@ with tempfile.TemporaryDirectory() as td:
         if a.audio:
             wait_for("AUDIO: capture DMA smoke passed.", 5)
             print("QEMU HDA input DMA smoke passed (silent virtual source, not a live microphone)")
+        if a.usb_write:
+            wait_for("USB: xHCI disposable write, flush and readback verified.", 10)
+            print("QEMU disposable USB storage write and flush passed")
         if a.usb_super:
             wait_for("USB: xHCI SuperSpeed device configured.", 5)
             wait_for("USB: xHCI SuperSpeed read-only bulk inquiry verified.", 10)
             wait_for("USB: xHCI SuperSpeed fixture sector verified.", 10)
             wait_for("USB: xHCI read-only block backend fixture verified.", 10)
+            wait_for("USB: xHCI multi-sector read verified.", 10)
             print("QEMU SuperSpeed enumeration, capacity and read-only sector test passed")
         if a.usb_high:
             wait_for("USB: xHCI HighSpeed read-only bulk inquiry verified.", 10)
@@ -175,5 +182,5 @@ with tempfile.TemporaryDirectory() as td:
 
 # The existing CI keyboard test also runs the isolated topology and SS fixtures.
 if a.usb:
-    for case in ("--usb-multi", "--usb-hub", "--usb-super", "--usb-high"):
+    for case in ("--usb-multi", "--usb-hub", "--usb-super", "--usb-high", "--usb-write"):
         subprocess.run([sys.executable, __file__, iso, case], check=True)

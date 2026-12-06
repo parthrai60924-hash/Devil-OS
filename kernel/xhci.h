@@ -20,6 +20,8 @@ int xhci_isochronous_transfer(unsigned slot,unsigned endpoint_address,void *data
 
 /* Read-only Full/High/SuperSpeed BOT LUN0, 512-byte sectors; caller supplies 512 bytes. */
 int xhci_storage_capacity(unsigned slot,uint32_t *last_lba);
+/* 1–8 sectors, caller supplies count * 512 bytes. */
+int xhci_storage_read_blocks(unsigned slot,uint32_t lba,unsigned count,void *sectors);
 int xhci_storage_read_sector(unsigned slot,uint32_t lba,void *sector);
 int xhci_storage_identity(unsigned slot,uint64_t *generation,uint32_t *last_lba);
 int xhci_storage_first(unsigned *slot,uint64_t *generation,uint32_t *last_lba);

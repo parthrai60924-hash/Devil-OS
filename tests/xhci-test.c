@@ -87,5 +87,12 @@ int main(void){
     uint32_t last;assert(!xhci_storage_capacity(0,&last)&&!xhci_storage_read_sector(2,0,payload));
     devices[2].bot_ready=1;devices[2].bot_last_lba=15;
     assert(xhci_storage_capacity(2,&last)&&last==15&&!xhci_storage_read_sector(2,16,payload));
+    assert(bot_range(15,8,8)&&!bot_range(15,9,8)&&!bot_range(UINT32_MAX,UINT32_MAX,2)&&!bot_range(15,0,0));
+    uint8_t cdb[10];bot_rw_cdb(cdb,0x28,0x12345678,8);
+    assert(cdb[0]==0x28&&cdb[2]==0x12&&cdb[5]==0x78&&cdb[8]==8);
+    uint8_t marker[512]={0};assert(!fixture_marker(marker));
+    static const char label[]="DEVIL-XHCI-DISPOSABLE-WRITE-V1";
+    for(unsigned i=0;i<sizeof(label)-1;i++)marker[i]=(uint8_t)label[i];
+    assert(fixture_marker(marker));marker[511]=1;assert(!fixture_marker(marker));
     return 0;
 }
