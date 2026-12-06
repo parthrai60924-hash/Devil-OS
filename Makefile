@@ -25,6 +25,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/ehci.o \
           build/kernel/memory.o \
           build/kernel/acpi_power.o \
+          build/kernel/acpi_cppc.o \
           build/kernel/acpi_s5.o \
           build/kernel/aml.o \
           build/kernel/acpi_sleep.o \
