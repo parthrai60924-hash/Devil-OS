@@ -103,6 +103,7 @@ with tempfile.TemporaryDirectory() as td:
             wait_for("CPU: SMP AP timer preemption verified.", 15)
             wait_for("CPU: SMP cross-core thread migration verified.", 15)
             wait_for("CPU: desktop SMP background scheduler connected.", 10)
+            wait_for("CPU: desktop SMP application completion verified.", 15)
             wait_for("CPU: AP periodic acknowledgments: 3/3", 15, count=2)
             print("AMD four-vCPU power mailbox and repeated sampling verified; physical CPPC not verified")
         if a.soft3d:
