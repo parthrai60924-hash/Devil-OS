@@ -17,6 +17,7 @@ extern void timer_init_mp(void);
 #include "vfs.h"
 #include "scheduler.h"
 #include "smp_work.h"
+#include "smp_preempt.h"
 #include "boot_screen.h"
 #include "network.h"
 #include "audio.h"
@@ -151,8 +152,8 @@ __attribute__((used, section(".requests")))
 static volatile struct limine_mp_request power_mp={
     .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=1
 };
-enum {POWER_AP_MAX=64, POWER_IPI=0xf1};
-enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3, POWER_SAVE=4, POWER_RESTORE=5};
+enum {POWER_AP_MAX=64, POWER_IPI=0xf1, POWER_TIMER=0xf2};
+enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3, POWER_SAVE=4, POWER_RESTORE=5, POWER_PREEMPT_START=6, POWER_PREEMPT_CHECK=7};
 static smp_work_queue power_work_queue;
 static acpi_cppc shared_cppc;
 static unsigned power_sleep_pending,shared_saved_valid;
@@ -179,6 +180,10 @@ static struct {
     unsigned saved_valid;
 } power_ap[POWER_AP_MAX];
 static unsigned power_ap_count;
+static smp_preempt_cpu ap_scheduler[POWER_AP_MAX];
+static struct { unsigned started[2], observed[2]; } ap_preempt_test[POWER_AP_MAX];
+static unsigned ap_test_arg[POWER_AP_MAX][2];
+extern void power_ap_timer_stub(void);
 
 __attribute__((naked,used)) static void power_ap_irq(void){
     __asm__ volatile("pushq %rax\n"
@@ -206,6 +211,69 @@ static void power_ap_gate(unsigned v,void (*handler)(void)){
     power_gates[v].ist=0;power_gates[v].flags=0x8e;
     power_gates[v].mid=(uint16_t)(addr>>16);
     power_gates[v].hi=(uint32_t)(addr>>32);power_gates[v].reserved=0;
+}
+static unsigned power_local_index(void){
+    unsigned raw=power_lapic_read(0x20),id=power_x2?raw:raw>>24;
+    for(unsigned i=0;i<power_ap_count;i++)if(power_ap[i].lapic==id)return i;
+    return POWER_AP_MAX;
+}
+uint64_t *power_ap_timer_tick(uint64_t *frame){
+    power_lapic_write(0xb0,0);
+    unsigned i=power_local_index();
+    return i<POWER_AP_MAX?smp_preempt_tick(&ap_scheduler[i],frame):frame;
+}
+static void power_thread_bootstrap(void){
+    unsigned i=power_local_index();smp_thread_fn fn;void *ctx;
+    if(i<POWER_AP_MAX&&smp_preempt_entry(&ap_scheduler[i],&fn,&ctx))fn(ctx);
+    __asm__ volatile("cli":::"memory");
+    if(i<POWER_AP_MAX)(void)smp_preempt_exit(&ap_scheduler[i]);
+    for(;;)__asm__ volatile("sti; hlt":::"memory");
+}
+static void power_preempt_worker(void *arg){
+    unsigned v=*(unsigned *)arg,i=v/2,j=v%2;
+    if(i>=POWER_AP_MAX)return;
+    __atomic_store_n(&ap_preempt_test[i].started[j],1,__ATOMIC_RELEASE);
+    for(unsigned k=0;k<100000000;k++){
+        if(__atomic_load_n(&ap_preempt_test[i].started[1-j],__ATOMIC_ACQUIRE)){
+            __atomic_store_n(&ap_preempt_test[i].observed[j],1,__ATOMIC_RELEASE);break;
+        }
+        __asm__ volatile("pause");
+    }
+}
+/* Calibrate the local periodic timer against the monotonic platform clock.
+ * The AP is in its mailbox/idle context, with interrupts disabled. */
+static int power_preempt_start(unsigned i){
+    if(i>=POWER_AP_MAX||ap_scheduler[i].ready)return 0;
+    uint16_t ss;__asm__ volatile("mov %%ss,%0":"=r"(ss));
+    power_lapic_write(0x320,(1u<<16)|POWER_TIMER);
+    power_lapic_write(0x3e0,3);
+    uint64_t start=timer_monotonic_ticks(),elapsed=0;
+    power_lapic_write(0x380,UINT32_MAX);
+    for(unsigned k=0;k<10000000;k++){
+        elapsed=timer_monotonic_ticks()-start;
+        if(elapsed>=3)break;
+        __asm__ volatile("pause");
+    }
+    uint32_t current=power_lapic_read(0x390);
+    power_lapic_write(0x380,0);
+    if(elapsed<3||!current||current==UINT32_MAX)return 0;
+    uint32_t quantum=(uint32_t)((UINT32_MAX-current)/elapsed);
+    if(quantum<100)return 0;
+    smp_preempt_init(&ap_scheduler[i],power_ap_cs,ss);
+    for(unsigned j=0;j<2;j++){
+        ap_test_arg[i][j]=i*2+j;
+        if(!smp_preempt_spawn(&ap_scheduler[i],power_preempt_worker,&ap_test_arg[i][j],power_thread_bootstrap))return 0;
+    }
+    power_lapic_write(0x320,(1u<<17)|POWER_TIMER);
+    power_lapic_write(0x380,quantum);
+    return 1;
+}
+static int power_preempt_check(unsigned i){
+    smp_preempt_cpu *s=&ap_scheduler[i];
+    if(!s->ready||s->current||s->task[1].state!=SMP_TASK_EXITED||s->task[2].state!=SMP_TASK_EXITED)return 0;
+    power_lapic_write(0x320,(1u<<16)|POWER_TIMER);
+    power_lapic_write(0x380,0);
+    return s->switches>=3&&ap_preempt_test[i].observed[0]&&ap_preempt_test[i].observed[1];
 }
 static void power_ap_entry(struct limine_mp_info *cpu){
     __asm__ volatile("cli":::"memory");
@@ -260,7 +328,9 @@ static void power_ap_entry(struct limine_mp_info *cpu){
             power_ap[i].policy=!power_ap[i].saved_valid||cpu_power_policy_restore(&power_ap[i].saved);
             if(power_ap[i].policy)power_ap[i].saved_valid=0;
             power_ap[i].previous_valid=0;
-        }else power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
+        }else if(cmd==POWER_PREEMPT_START)power_ap[i].policy=power_preempt_start(i);
+        else if(cmd==POWER_PREEMPT_CHECK)power_ap[i].policy=power_preempt_check(i);
+        else power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
                            cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):
                            cmd==POWER_WORK?smp_work_run(&power_work_queue,i,4):0;
         seen=seq;
@@ -403,6 +473,7 @@ static void power_mp_probe(void){
     for(unsigned i=0;i<sizeof(power_gates);i++)dst[i]=src[i];
     /* Use a dedicated AP IDT: no external IRQ ever invokes the BSP scheduler. */
     for(unsigned i=32;i<255;i++)power_ap_gate(i,power_x2?power_ap_irq_x2:power_ap_irq);
+    power_ap_gate(POWER_TIMER,power_ap_timer_stub);
     power_ap_idt.limit=sizeof(power_gates)-1;power_ap_idt.base=(uint64_t)power_gates;
     unsigned n=0;
     for(uint64_t i=0;i<mp->cpu_count&&n<POWER_AP_MAX;i++){
@@ -433,6 +504,21 @@ static void power_mp_probe(void){
     if(n&&ready==n&&done==n){
         serial_print("CPU: AP power mailbox round trip verified.\r\n");
         power_mp_scheduler_test();
+        unsigned started=0;
+        unsigned replies=power_mp_request(POWER_PREEMPT_START,0,&started);
+        if(replies==n&&started==n){
+            uint64_t deadline=timer_monotonic_ticks();
+            unsigned verified=0;
+            for(unsigned tries=0;tries<64;tries++){
+                replies=power_mp_request(POWER_PREEMPT_CHECK,0,&verified);
+                if(replies==n&&verified==n){
+                    serial_print("CPU: SMP AP timer preemption verified.\r\n");break;
+                }
+                if(timer_monotonic_ticks()-deadline>=500)break;
+                uint64_t t=timer_monotonic_ticks();
+                for(unsigned k=0;k<1000000&&timer_monotonic_ticks()==t;k++)__asm__ volatile("pause");
+            }
+        }
     }
 }
 
