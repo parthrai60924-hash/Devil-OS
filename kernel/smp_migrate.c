@@ -76,6 +76,13 @@ int smp_migrate_exit(smp_migrate_pool *p,unsigned id){
     if(__atomic_load_n(&t->state,__ATOMIC_RELAXED)!=M_RUNNING)return 0;
     __atomic_store_n(&t->state,M_EXITING,__ATOMIC_RELAXED);return 1;
 }
+int smp_migrate_set_affinity(smp_migrate_pool *p,smp_migrate_ticket ticket,uint64_t affinity){
+    if(!p||!affinity||ticket.slot>=SMP_MIGRATE_TASKS)return 0;
+    smp_migrate_task *t=&p->task[ticket.slot];
+    unsigned state=__atomic_load_n(&t->state,__ATOMIC_ACQUIRE);
+    if(t->generation!=ticket.generation||(state!=M_READY&&state!=M_RUNNING))return 0;
+    __atomic_store_n(&t->affinity,affinity,__ATOMIC_RELEASE);return 1;
+}
 int smp_migrate_collect(smp_migrate_pool *p,smp_migrate_ticket ticket,unsigned *moves,uint64_t *ticks){
     if(!p||!moves||!ticks||ticket.slot>=SMP_MIGRATE_TASKS)return 0;
     smp_migrate_task *t=&p->task[ticket.slot];
