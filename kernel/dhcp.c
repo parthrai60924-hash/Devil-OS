@@ -1,5 +1,5 @@
 #include "dhcp.h"
-#include "e1000.h"
+#include "network.h"
 #include "timer.h"
 
 enum { ETHERNET = 14, IPV4 = 20, UDP = 8, BOOTP_FIXED = 240,
@@ -86,7 +86,7 @@ static int send_message(const uint8_t *mac, uint8_t message, const dhcp_lease_t 
     put32(ip + 16, UINT32_MAX);
     put16(ip + 10, ipv4_checksum(ip, IPV4));
     put16(udp, 68); put16(udp + 2, 67); put16(udp + 4, udp_length);
-    return e1000_send(tx_packet, ETHERNET + ip_length);
+    return network_send(tx_packet, ETHERNET + ip_length);
 }
 
 static unsigned read_reply(const uint8_t *mac, unsigned length, dhcp_lease_t *reply)
@@ -155,7 +155,7 @@ static int wait_reply(const uint8_t *mac, unsigned expected,
 {
     uint64_t start = timer_get_ticks();
     for (unsigned poll = 0; poll < 20000000; poll++) {
-        unsigned length = e1000_receive(rx_packet, sizeof(rx_packet));
+        unsigned length = network_receive(rx_packet, sizeof(rx_packet));
         if (length) {
             unsigned type = read_reply(mac, length, reply);
             if (expected == DHCP_ACK && type == DHCP_NAK && reply->server == offer->server)
@@ -173,7 +173,7 @@ static int wait_reply(const uint8_t *mac, unsigned expected,
 
 int dhcp_acquire(dhcp_lease_t *lease)
 {
-    const uint8_t *mac = e1000_mac();
+    const uint8_t *mac = network_mac();
     if (!mac || !lease)
         return 0;
 

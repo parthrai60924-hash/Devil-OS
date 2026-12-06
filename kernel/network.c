@@ -2,6 +2,8 @@
 
 #include "network.h"
 #include "e1000.h"
+#include "rtl8139.h"
+static int backend;
 #include "pci.h"
 #include "serial.h"
 
@@ -24,7 +26,7 @@ void network_probe(void)
         const pci_device_t *device = pci_device_get(i);
         if (device->class_code != 0x02 || device->subclass != 0)
             continue;
-        if (!selected_adapter)
+        if (!selected_adapter || (device->vendor_id == 0x10ec && device->device_id == 0x8139))
             selected_adapter = device;
         if (device->vendor_id == 0x8086 && device->device_id == 0x100e) {
             selected_adapter = device;
@@ -45,12 +47,14 @@ void network_init(void)
 {
     if (!selected_adapter)
         return;
-    if (selected_adapter->vendor_id != 0x8086 || selected_adapter->device_id != 0x100e)
-        status = "DRIVER UNAVAILABLE";
-    else if (e1000_init(selected_adapter))
-        status = "E1000 PACKET I/O READY";
-    else
-        status = "E1000 INITIALIZATION FAILED";
+    backend = 0;
+    if (selected_adapter->vendor_id == 0x10ec && selected_adapter->device_id == 0x8139) {
+        if (rtl8139_init(selected_adapter)) { backend = 2; status = "RTL8139 PACKET I/O READY"; }
+        else status = "RTL8139 INITIALIZATION FAILED";
+    } else if (selected_adapter->vendor_id == 0x8086 && selected_adapter->device_id == 0x100e) {
+        if (e1000_init(selected_adapter)) { backend = 1; status = "E1000 PACKET I/O READY"; }
+        else status = "E1000 INITIALIZATION FAILED";
+    } else status = "DRIVER UNAVAILABLE";
 
     serial_print("NETWORK: ");
     serial_print(status);
@@ -101,3 +105,7 @@ void network_format_ipv4(uint32_t address, char out[16])
     }
     *p = 0;
 }
+
+const uint8_t *network_mac(void) { return backend==1?e1000_mac():backend==2?rtl8139_mac():0; }
+int network_send(const uint8_t *p,unsigned n) { return backend==1?e1000_send(p,n):backend==2?rtl8139_send(p,n):0; }
+unsigned network_receive(uint8_t *p,unsigned n) { return backend==1?e1000_receive(p,n):backend==2?rtl8139_receive(p,n):0; }

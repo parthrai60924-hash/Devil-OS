@@ -17,7 +17,7 @@ done
 cp "$limine/BOOTX64.EFI" "$stage/EFI/BOOT/"
 xorriso -as mkisofs -R -r -J \
   -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
-  --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part -efi-boot-image \
+  -eltorito-alt-boot -e boot/limine/limine-uefi-cd.bin -no-emul-boot \
   --protective-msdos-label "$stage" -o build/DEVIL-OS.iso.tmp
 "$limine/limine" bios-install build/DEVIL-OS.iso.tmp
 mv build/DEVIL-OS.iso.tmp build/DEVIL-OS.iso

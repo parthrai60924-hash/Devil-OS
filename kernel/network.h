@@ -11,4 +11,8 @@ int network_dhcp(void);
 const dhcp_lease_t *network_lease(void);
 void network_format_ipv4(uint32_t address, char out[16]);
 
+const uint8_t *network_mac(void);
+int network_send(const uint8_t *, unsigned);
+unsigned network_receive(uint8_t *, unsigned);
+
 #endif

@@ -44,6 +44,9 @@ OBJECTS = build/kernel/main.o \
           build/kernel/xhci.o \
           build/kernel/pci.o \
           build/kernel/e1000.o \
+          build/kernel/rtl8139.o \
+          build/kernel/usb_boot_input.o \
+          build/kernel/thermal_decode.o \
           build/kernel/dhcp.o \
           build/kernel/network.o \
           build/kernel/boot_screen.o
@@ -68,7 +71,7 @@ check: build/DEVIL.ELF
 	$(READELF) -h build/DEVIL.ELF
 
 clean:
-	rm -rf build
+	rm -rf build/kernel build/DEVIL.ELF build/DEVIL-OS.iso build/DEVIL-OS.iso.tmp
 
 
 build/kernel/vfs.o: kernel/vfs.c
