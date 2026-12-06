@@ -8,6 +8,9 @@ typedef struct {
 } ar9285_tables;
 int ar9285_read_tables(ar9285_read_word,void *,ar9285_tables *);
 typedef struct {uint8_t gains[2],count,overlap,boundary[4],pdadc[128];} ar9285_pdadc;
+/* Generate a 128-entry detector table for a 20 MHz channel from validated
+ * EEPROM curves. Pure calculation; does not authorize RF transmission. */
+int ar9285_generate_pdadc(const ar9285_tables *,unsigned channel,ar9285_pdadc *);
 int ar9285_program_pdadc(const ar9285_reset_io *,const ar9285_pdadc *);
 /* Targets must already include EEPROM CTL restrictions. For HT40 the caller
  * must separately establish width-specific regulatory permission and supply

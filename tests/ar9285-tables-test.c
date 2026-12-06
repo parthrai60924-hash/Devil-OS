@@ -25,5 +25,17 @@ int main(void){
     assert(ar9285_program_ht_power(&io,&b,&p,&h,30,20));
     assert(m.reg[0xa38c/4]==0x1e1e1e1e&&m.reg[0xa3cc/4]==0x20202020);
     p.passive_channels=16;assert(!ar9285_program_ht_power(&io,&b,&p,&h,30,20));
+    ar9285_tables c={.channel_bin={112,122,255},.gain_mask=8,.overlap=2};
+    for(unsigned p=0;p<2;p++)for(unsigned k=0;k<5;k++){
+        c.power[p][0][k]=20+4*k;c.vpd[p][0][k]=40+8*k+10*p;
+    }
+    ar9285_pdadc generated;
+    assert(ar9285_generate_pdadc(&c,2,&generated));
+    assert(generated.count==1&&generated.gains[0]==3&&generated.boundary[0]==18&&generated.boundary[1]==58);
+    assert(generated.pdadc[10]==45&&generated.pdadc[18]==77&&generated.pdadc[127]==85);
+    assert(ar9285_generate_pdadc(&c,1,&generated)&&generated.pdadc[10]==40);
+    assert(ar9285_generate_pdadc(&c,13,&generated)&&generated.pdadc[10]==50);
+    c.power[1][0][1]=20;assert(!ar9285_generate_pdadc(&c,2,&generated));
+    assert(!ar9285_generate_pdadc(&c,14,&generated));
     return 0;
 }

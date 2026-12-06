@@ -102,3 +102,79 @@ int ar9285_program_ht_power(const ar9285_reset_io *io,const ar9285_info *b,
     for(unsigned i=0;i<count/4;i++)if(!write_checked(io,regs[i],w[i]))return 0;
     return 1;
 }
+
+/* EEPROM power intercepts use quarter-dBm, gain boundaries half-dBm.
+ * Interpolate each frequency pier independently on the common power grid,
+ * then interpolate detector voltage between the two frequency piers. */
+static int pd_curve(const uint8_t *p,const uint8_t *v,int x){
+    unsigned k=0;
+    while(k<3&&x>p[k+1])k++;
+    return ((int)v[k]*(p[k+1]-x)+(int)v[k+1]*(x-p[k]))/(p[k+1]-p[k]);
+}
+static int pd_sat(int x){return x<0?0:x>255?255:x;}
+int ar9285_generate_pdadc(const ar9285_tables *t,unsigned channel,ar9285_pdadc *out){
+    if(!t||!out||channel<1||channel>13||!t->gain_mask||(t->gain_mask&0xf0)||t->overlap>15)return 0;
+    unsigned count=0,gains[2]={0,0},np=0;
+    for(int g=3;g>=0;g--)if(t->gain_mask&(1u<<g)){
+        if(count==2)return 0;
+        gains[count++]=(unsigned)g;
+    }
+    for(unsigned p=0;p<3;p++){
+        if(t->channel_bin[p]==255)continue;
+        if(p!=np||t->channel_bin[p]<112||t->channel_bin[p]>184||
+           (p&&t->channel_bin[p]<=t->channel_bin[p-1]))return 0;
+        np++;
+        for(unsigned g=0;g<count;g++)for(unsigned k=1;k<5;k++)
+            if(t->power[p][g][k]<=t->power[p][g][k-1]||t->vpd[p][g][k]<t->vpd[p][g][k-1])return 0;
+    }
+    if(!np)return 0;
+    unsigned bin=107+5*channel,l=0,r=0;
+    while(r+1<np&&t->channel_bin[r]<bin)r++;
+    l=r;
+    if(t->channel_bin[r]>bin&&r)l=r-1;
+    unsigned lo[2],hi[2],len[2],bound[4];uint8_t curve[2][128],values[128];
+    for(unsigned g=0;g<count;g++){
+        unsigned a=t->power[l][g][0],b=t->power[r][g][0];
+        lo[g]=a>b?a:b;
+        a=t->power[l][g][4];b=t->power[r][g][4];hi[g]=a<b?a:b;
+        if(hi[g]<lo[g]+2)return 0;
+        len[g]=(hi[g]-lo[g])/2+1;
+        for(unsigned k=0;k<len[g];k++){
+            int x=(int)(lo[g]+2*k);
+            int vl=pd_curve(t->power[l][g],t->vpd[l][g],x);
+            int vr=pd_curve(t->power[r][g],t->vpd[r][g],x);
+            if(l!=r)vl=(vl*(int)(t->channel_bin[r]-bin)+vr*(int)(bin-t->channel_bin[l]))/
+                (t->channel_bin[r]-t->channel_bin[l]);
+            curve[g][k]=(uint8_t)pd_sat(vl);
+        }
+    }
+    for(unsigned g=0;g<count;g++){
+        unsigned b=g+1==count?hi[g]/2:(hi[g]+lo[g+1])/4;
+        bound[g]=b>63?63:b;
+        if(g&&bound[g]<bound[g-1])return 0;
+    }
+    /* 4K EEPROM unused boundaries use the chip's default 58. */
+    if(bound[count-1]>58)return 0;
+    for(unsigned g=count;g<4;g++)bound[g]=58;
+    unsigned n=0;
+    for(unsigned g=0;g<count;g++){
+        int start=g?(int)bound[g-1]-(int)(lo[g]/2)-(int)t->overlap+1:-(int)(lo[g]/2);
+        int end=(int)bound[g]+(int)t->overlap-(int)(lo[g]/2);
+        if(end<start)return 0;
+        int lowstep=curve[g][1]-curve[g][0],highstep=curve[g][len[g]-1]-curve[g][len[g]-2];
+        if(lowstep<1)lowstep=1;
+        if(highstep<1)highstep=1;
+        for(int k=start;k<=end&&n<127;k++){
+            int v=k<0?curve[g][0]+k*lowstep:
+                k>=(int)len[g]?curve[g][len[g]-1]+(k-(int)len[g]+1)*highstep:curve[g][k];
+            values[n++]=(uint8_t)pd_sat(v);
+        }
+    }
+    if(!n)return 0;
+    for(unsigned k=n;k<128;k++)values[k]=values[n-1];
+    out->count=(uint8_t)count;out->overlap=t->overlap;
+    for(unsigned g=0;g<2;g++)out->gains[g]=(uint8_t)gains[g];
+    for(unsigned g=0;g<4;g++)out->boundary[g]=(uint8_t)bound[g];
+    for(unsigned k=0;k<128;k++)((volatile uint8_t *)out->pdadc)[k]=values[k];
+    return 1;
+}
