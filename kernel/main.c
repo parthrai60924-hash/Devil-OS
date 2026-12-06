@@ -16,6 +16,7 @@ extern void timer_init_mp(void);
 #include "block_device.h"
 #include "vfs.h"
 #include "scheduler.h"
+#include "smp_work.h"
 #include "boot_screen.h"
 #include "network.h"
 #include "audio.h"
@@ -151,7 +152,8 @@ static volatile struct limine_mp_request power_mp={
     .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=1
 };
 enum {POWER_AP_MAX=64, POWER_IPI=0xf1};
-enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2};
+enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3};
+static smp_work_queue power_work_queue;
 static struct __attribute__((packed)){uint16_t limit;uint64_t base;} power_ap_idt;
 static struct __attribute__((packed)){
     uint16_t lo,cs;uint8_t ist,flags;uint16_t mid;uint32_t hi,reserved;
@@ -247,7 +249,8 @@ static void power_ap_entry(struct limine_mp_info *cpu){
         power_ap[i].previous_valid=power_ap[i].counters;
         unsigned cmd=power_ap[i].command;
         power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
-                           cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):0;
+                           cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):
+                           cmd==POWER_WORK?smp_work_run(&power_work_queue,i,4):0;
         seen=seq;
         __atomic_store_n(&power_ap[i].ack,seen,__ATOMIC_RELEASE);
     }
@@ -306,6 +309,32 @@ static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applie
     }
     return good;
 }
+static unsigned work_input[POWER_AP_MAX];
+static uint64_t power_work_test_fn(void *ctx,unsigned cpu){
+    unsigned input=*(const unsigned *)ctx;
+    return (uint64_t)(input+1)*(cpu+1);
+}
+static void power_mp_scheduler_test(void){
+    smp_work_ticket ticket[POWER_AP_MAX];
+    unsigned n=power_ap_count,queued=0,applied=0;
+    for(unsigned i=0;i<n;i++){
+        work_input[i]=i+7;
+        if(!smp_work_submit(&power_work_queue,UINT64_C(1)<<i,power_work_test_fn,&work_input[i],&ticket[i]))break;
+        queued++;
+    }
+    unsigned done=power_mp_request(POWER_WORK,0,&applied);
+    unsigned verified=0;
+    for(unsigned i=0;i<queued;i++){
+        uint64_t result;unsigned cpu;
+        if(smp_work_collect(&power_work_queue,ticket[i],&result,&cpu)){
+            if(cpu==i&&result==(uint64_t)(i+8)*(i+1))verified++;
+        }else smp_work_cancel(&power_work_queue,ticket[i]);
+    }
+    serial_print("CPU: AP scheduled work verified: ");print_number(verified);
+    serial_print("/");print_number(n);serial_print("\r\n");
+    if(queued==n&&done==n&&applied==n&&verified==n)
+        serial_print("CPU: SMP bounded work scheduler verified.\r\n");
+}
 static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
     uint64_t apic;
@@ -356,7 +385,10 @@ static void power_mp_probe(void){
     done=power_mp_request(POWER_AUTO,0,&applied);
     serial_print("CPU: AP policy acknowledgments: ");print_number(done);serial_print("/");print_number(n);
     serial_print(" CPPC requests verified: ");print_number(applied);serial_print("\r\n");
-    if(n&&ready==n&&done==n)serial_print("CPU: AP power mailbox round trip verified.\r\n");
+    if(n&&ready==n&&done==n){
+        serial_print("CPU: AP power mailbox round trip verified.\r\n");
+        power_mp_scheduler_test();
+    }
 }
 
 /* Give the artwork time to be seen, even if no timer ticks arrive. */
