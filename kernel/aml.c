@@ -26,6 +26,7 @@ static int integer(cursor *c,uint64_t *v){
     *v=0;for(unsigned i=0;i<n;i++){if(!byte(c,&b))return 0;*v|=(uint64_t)b<<(8*i);}return 1;
 }
 static int expr(const aml_namespace *,cursor *,frame *,unsigned,aml_value *);
+static int call(const aml_namespace *,const aml_object *,const uint64_t *,unsigned,unsigned *,unsigned,aml_value *);
 static int scalar(const aml_namespace *ns,cursor *c,frame *f,unsigned d,uint64_t *x){
     aml_value v;if(!expr(ns,c,f,d,&v)||v.count!=1||v.is_package)return 0;*x=v.item[0];return 1;
 }
@@ -59,7 +60,8 @@ static int expr(const aml_namespace *ns,cursor *c,frame *f,unsigned d,aml_value 
         v->item[0]=r;return 1;
     }
     uint32_t n;if(!name(c,&n))return 0;
-    const aml_object *o=find(ns,n);if(!o||o->method)return 0;
+    const aml_object *o=find(ns,n);if(!o)return 0;
+    if(o->method){uint64_t args[7];for(unsigned i=0;i<o->argc;i++)if(!scalar(ns,c,f,d+1,&args[i]))return 0;return call(ns,o,args,o->argc,c->budget,d+1,v);}
     v->count=o->value.count;v->is_package=o->value.is_package;for(unsigned i=0;i<v->count;i++)v->item[i]=o->value.item[i];return 1;
 }
 int aml_load(aml_namespace *ns,const uint8_t *data,size_t len){
@@ -85,19 +87,45 @@ int aml_load(aml_namespace *ns,const uint8_t *data,size_t len){
     return 1;
 bad:ns->count=0;return 0;
 }
+/* Execution status: 0 error, 1 normal, 2 return, 3 break, 4 continue. */
+static int execute(const aml_namespace *ns,cursor *c,frame *f,unsigned depth,aml_value *out,unsigned loops){
+    if(depth>16)return 0;
+    while(c->p!=c->end){
+        uint8_t op;if(!byte(c,&op))return 0;
+        if(op==0xa4)return expr(ns,c,f,depth+1,out)?2:0;
+        if(op==0x70){uint64_t v;if(!scalar(ns,c,f,depth+1,&v)||!target(c,f,v))return 0;continue;}
+        if(op==0xa3)continue;
+        if(op==0xa5)return loops?3:0;
+        if(op==0x9f)return loops?4:0;
+        if(op==0xa0){
+            cursor p;uint64_t cond;if(!package(c,&p)||!scalar(ns,&p,f,depth+1,&cond))return 0;
+            int r=cond?execute(ns,&p,f,depth+1,out,loops):1;
+            if(r!=1)return r;
+            if(c->p!=c->end&&*c->p==0xa1){if(!byte(c,&op)||!package(c,&p))return 0;if(!cond){r=execute(ns,&p,f,depth+1,out,loops);if(r!=1)return r;}}
+            continue;
+        }
+        if(op==0xa2){
+            cursor body;if(!package(c,&body))return 0;
+            for(;;){cursor p=body;uint64_t cond;if(!scalar(ns,&p,f,depth+1,&cond))return 0;if(!cond)break;
+                int r=execute(ns,&p,f,depth+1,out,loops+1);if(r==3)break;if(r!=1&&r!=4)return r;
+            }continue;
+        }
+        /* Arithmetic used as a statement (e.g. Add(Local0,One,Local0)). */
+        --c->p;aml_value ignored;if(!expr(ns,c,f,depth+1,&ignored))return 0;
+    }
+    return 1;
+}
+static int call(const aml_namespace *ns,const aml_object *o,const uint64_t *args,unsigned argc,unsigned *budget,unsigned depth,aml_value *out){
+    if(depth>16||!o->method||argc!=o->argc)return 0;
+    cursor c={o->body,o->body+o->length,budget};frame f;
+    f.argc=argc;for(unsigned i=0;i<7;i++)f.arg[i]=i<argc?args[i]:0;for(unsigned i=0;i<8;i++)f.local[i]=0;
+    return execute(ns,&c,&f,depth+1,out,0)==2;
+}
 int aml_eval(const aml_namespace *ns,const char n[4],const uint64_t *args,unsigned argc,aml_value *out){
     if(!ns||!n||!out||argc>7||(argc&&!args))return 0;
     const aml_object *o=find(ns,key(n));if(!o||argc!=o->argc)return 0;
     if(!o->method){out->count=o->value.count;out->is_package=o->value.is_package;for(unsigned i=0;i<out->count;i++)out->item[i]=o->value.item[i];return 1;}
-    unsigned budget=4096;cursor c={o->body,o->body+o->length,&budget};frame f;
-    f.argc=argc;for(unsigned i=0;i<7;i++)f.arg[i]=i<argc?args[i]:0;for(unsigned i=0;i<8;i++)f.local[i]=0;
-    while(c.p!=c.end){
-        uint8_t op;if(!byte(&c,&op))return 0;
-        if(op==0xa4)return expr(ns,&c,&f,0,out)&&c.p==c.end; /* Return */
-        if(op==0x70){uint64_t v;if(!scalar(ns,&c,&f,0,&v)||!target(&c,&f,v))return 0;}
-        else if(op!=0xa3)return 0;
-    }
-    return 0;
+    unsigned budget=4096;return call(ns,o,args,argc,&budget,0,out);
 }
 int aml_sleep_types(const aml_namespace *ns,unsigned state,unsigned *a,unsigned *b){
     if(state>5||!a||!b)return 0;

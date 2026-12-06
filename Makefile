@@ -28,6 +28,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/acpi_s5.o \
           build/kernel/aml.o \
           build/kernel/acpi_sleep.o \
+          build/kernel/acpi_s3.o \
+          build/kernel/acpi_s3_wake.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/gpu3d_protocol.o \
@@ -119,3 +121,7 @@ clean:
 build/kernel/vfs.o: kernel/vfs.c
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+build/kernel/acpi_s3_wake.o: kernel/acpi_s3_wake.S
+	mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
