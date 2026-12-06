@@ -19,9 +19,16 @@ size_t wifi_link_tx(wifi_link *l,const uint8_t *eth,size_t n,uint8_t *out,size_t
     size_t len=wifi_ccmp_seal(&l->pairwise,p,n+18,out,cap);wifi_secure_zero(p,sizeof p);return len;
 }
 size_t wifi_link_rx(wifi_link *l,const uint8_t *in,size_t n,uint8_t *eth,size_t cap){
-    if(!l||!l->ready||l->station.state!=WIFI_KEY_WAIT||!in||!eth||n<48||n>1548||cap<n-34||
+    if(!l||!l->ready||l->station.state!=WIFI_KEY_WAIT||!in||!eth||n<48||n>1550||cap<n-34||
        (in[1]&3)!=2||!eq(in+10,l->station.ap,6)||(!(in[4]&1)&&!eq(in+4,l->station.mac,6)))return 0;
-    uint8_t p[1532];wifi_ccmp *k=(in[4]&1)?&l->group:&l->pairwise;
+    uint8_t p[1536];wifi_ccmp *k=(in[4]&1)?&l->group:&l->pairwise;
+    if(in[0]==0x88){
+        /* QoS data: 26-byte header, so SNAP ends at 32 and the EtherType follows. */
+        size_t len=wifi_ccmp_open_qos(k,in,n,p,sizeof p);
+        if(len<34||!eq(p+26,snap,6)||p[32]<6){wifi_secure_zero(p,sizeof p);return 0;}
+        cp(eth,p+4,6);cp(eth+6,p+16,6);cp(eth+12,p+32,len-32);wifi_secure_zero(p,sizeof p);return len-20;
+    }
+    if(n>1548){return 0;}
     size_t len=wifi_ccmp_open(k,in,n,p,sizeof p);
     if(len<32||!eq(p+24,snap,6)||p[30]<6){wifi_secure_zero(p,sizeof p);return 0;}
     cp(eth,p+4,6);cp(eth+6,p+16,6);cp(eth+12,p+30,len-30);wifi_secure_zero(p,sizeof p);return len-18;

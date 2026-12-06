@@ -13,6 +13,10 @@ typedef struct {
 int wifi_wpa3_station_start(wifi_wpa3_station *,const uint8_t [6],const uint8_t *,size_t,unsigned,const uint8_t *,size_t);
 size_t wifi_wpa3_station_initial(wifi_wpa3_station *,uint8_t *,size_t);
 size_t wifi_wpa3_station_rx(wifi_wpa3_station *,const uint8_t *,size_t,uint8_t *,size_t);
+/* Timeout retransmission of the last SAE or association request (Retry bit
+ * set, new sequence number). Returns 0 when retries are exhausted; SAE
+ * exhaustion clears the station. */
+size_t wifi_wpa3_station_retry(wifi_wpa3_station *,uint8_t *,size_t);
 int wifi_wpa3_station_m4_sent(wifi_wpa3_station *,int);
 void wifi_wpa3_station_clear(wifi_wpa3_station *);
 #endif

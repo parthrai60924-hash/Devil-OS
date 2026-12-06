@@ -62,6 +62,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_wpa3_pairwise.o \
           build/kernel/wifi_wpa3_station.o \
           build/kernel/wifi_sa_query.o \
+          build/kernel/wifi_mgr.o \
           build/kernel/wifi_pmf.o \
           build/kernel/wifi_p256_validate.o \
           build/kernel/wifi_p256.o \

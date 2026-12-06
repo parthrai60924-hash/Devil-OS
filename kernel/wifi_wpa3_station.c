@@ -68,6 +68,17 @@ size_t wifi_wpa3_station_rx(wifi_wpa3_station *s,const uint8_t *in,size_t n,uint
     }
     return 0;
 }
+size_t wifi_wpa3_station_retry(wifi_wpa3_station *s,uint8_t *out,size_t cap){
+    if(!s||!out||cap<128)return 0;
+    size_t n=0;
+    if(s->phase==1){
+        n=wifi_sae_auth_retry(&s->auth,out+24,cap-24);
+        if(n){header(&s->link.data.station,out,0xb0,0);n+=24;}
+        else if(!s->auth.session.state)wifi_wpa3_station_clear(s);
+    }else if(s->phase==2)n=assoc(s,out,cap);
+    if(n)out[1]|=8;
+    return n;
+}
 int wifi_wpa3_station_m4_sent(wifi_wpa3_station *s,int sent){
     if(!s||s->phase!=4||!sent||!wifi_wpa3_link_activate(&s->link,&s->handshake,1))return 0;
     s->phase=5;return 1;

@@ -16,7 +16,7 @@ Baseline: commit fedcb4dd7498045fb7a046a86c9d12c6f530e20f, GitHub Actions run 47
 | Thermal | Guarded Intel DTS; opt-in AMD Zen package Tctl for selected PCI IDs; decoder fixtures passed | Physical validation, wider CPU models and calibrated Tdie/CCD support |
 | Battery | Smart Battery SMBus, opt-in taskbar | ACPI EC/control-method batteries |
 | Touchpad | Opt-in Synaptics PS/2 absolute packets | I2C-HID, multitouch and physical verification |
-| Wi-Fi | Beacon/RSN parser, portable station authentication/association state, open-network Ethernet encapsulation, WPA2 PMK/PTK and MIC verification components | AR9285 radio transport, real AP connection, complete EAPOL handshake, CCMP, secure entropy, WPA3 and end-to-end tests |
+| Wi-Fi | Timer-driven WPA3 connection manager and QoS data receive (simulated AP only; see below), beacon/RSN parser, portable station authentication/association state, open-network Ethernet encapsulation, WPA2 PMK/PTK and MIC verification components | AR9285 radio transport, real AP connection, complete EAPOL handshake, CCMP, secure entropy, WPA3 and end-to-end tests |
 
 The new EHCI BOT test reads the synthetic DEVILTEST disk only, without write commands. No original or physical disk is attached to the test VM. CI no longer ignores failed driver test steps. Strict run 47611732887 passed all 13 configured QEMU tests. New DVFS persistence tests require verification; inspect the actual Actions logs. Universal, error-free hardware support is not claimed.
 
@@ -108,3 +108,7 @@ USB HighSpeed storage integration passed run 47631855828 USB test step. Added bo
 
 
 Latest ACPI/xHCI update: the host suite now exercises AML `_PTS`/`_WAK` invocation and xHCI alternate-setting replacement. These fixtures passed locally; no real S3 hardware cycle or alternate-setting QEMU run was performed for this update.
+
+Wi-Fi completion pass (software side): QoS CCMP receive (`wifi_ccmp_open_qos`) with per-TID replay counters, TID bound into AAD and nonce, A-MSDU and fragments rejected; verified against independently generated Python AES-CCM vectors and wired into `wifi_link_rx`. New `wifi_wpa3_station_retry` resends the last SAE or association request with the Retry bit. New `wifi_mgr` runs the whole WPA3 station lifecycle from a caller-supplied transport and millisecond clock: SAE and association retransmission with bounded retries, M4 transmit confirmation with retry, keys installed only after the radio accepts M4, group rekey dispatch, SA Query scheduling on unprotected disconnects (3 requests, drop at 1 s), protected deauth handling, and handshake timeouts. Tested only against a software access point built from the same components (`tests/wifi-mgr-test.c`), including a mutation check that the timing assertions can fail. Not a real AP: no interoperability claim.
+
+Still open and needs hardware or an external reference: AR9285 radio bring-up (RF calibration, power and regulatory limits, live DMA queues, real TX/RX) and therefore the actual transport behind `wifi_transport`; connecting `wifi_mgr` to `network.c`; interoperability against real routers; fragmentation, A-MSDU and QoS transmit; extended key ID and overlapping key slots; independent cryptographic review and constant-time verification of the P-256 code. Do not use real credentials.

@@ -8,7 +8,9 @@ void wifi_ccmp_clear(wifi_ccmp *s){if(s)wifi_secure_zero(s,sizeof *s);}
 int wifi_ccmp_install(wifi_ccmp *s,const uint8_t *key,unsigned index,uint64_t rx){
     if(!s||!key||index>3||rx>PN_MAX)return 0;
     if(s->valid&&equal(s->key,key,16))return 0;
-    wifi_ccmp_clear(s);cp(s->key,key,16);s->index=index;s->rx_pn=rx;s->valid=1;return 1;
+    wifi_ccmp_clear(s);cp(s->key,key,16);s->index=index;s->rx_pn=rx;
+    for(unsigned i=0;i<16;i++)s->rx_pn_tid[i]=rx;
+    s->valid=1;return 1;
 }
 static int header_ok(const uint8_t *p,unsigned protected){
     return p[0]==8&&(p[1]&3)!=0&&(p[1]&3)!=3&&!(p[1]&0x84)&&!(p[22]&15)&&!!(p[1]&0x40)==protected;
@@ -37,6 +39,24 @@ size_t wifi_ccmp_open(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_
     uint8_t aad[22],nonce[13];material(in,pn,aad,nonce);
     if(!wifi_ccm_decrypt(s->key,nonce,aad,22,in+32,n-40,in+n-8,out+24))return 0;
     cp(out,in,24);out[1]&=~0x40u;s->rx_pn=pn;return n-16;
+}
+
+/* QoS data: AAD gains the masked QoS control (TID only) and the nonce priority
+ * byte is the TID. Fragmentation (nonzero fragment number, more-fragments) and
+ * A-MSDU frames are rejected rather than mishandled. */
+size_t wifi_ccmp_open_qos(wifi_ccmp *s,const uint8_t *in,size_t n,uint8_t *out,size_t cap){
+    if(!s||!s->valid||!in||!out||in==out||n<50||n>1550||cap<n-16||in[0]!=0x88||
+       (in[1]&3)==0||(in[1]&3)==3||(in[1]&0x84)||!(in[1]&0x40)||(in[22]&15)||
+       (in[24]&0x80)||in[28]||in[29]!=(0x20|(s->index<<6)))return 0;
+    unsigned tid=in[24]&15;
+    uint64_t pn=in[26]|(uint64_t)in[27]<<8;
+    for(unsigned i=0;i<4;i++)pn|=(uint64_t)in[30+i]<<(16+8*i);
+    uint64_t *last=tid?&s->rx_pn_tid[tid]:&s->rx_pn;
+    if(pn<=*last)return 0;
+    uint8_t aad[24],nonce[13];material(in,pn,aad,nonce);
+    aad[22]=(uint8_t)tid;aad[23]=0;nonce[0]=(uint8_t)tid;
+    if(!wifi_ccm_decrypt(s->key,nonce,aad,24,in+34,n-42,in+n-8,out+26))return 0;
+    cp(out,in,26);out[1]&=~0x40u;*last=pn;return n-16;
 }
 
 /* CCMP management nonce uses bit 4 and retains the management subtype in AAD.
