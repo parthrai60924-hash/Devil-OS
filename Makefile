@@ -54,6 +54,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/ar9285_tables.o \
           build/kernel/ar9285_eeprom.o \
           build/kernel/ar9285_dma.o \
+          build/kernel/ar9285_engine.o \
           build/kernel/wifi_crypto.o \
           build/kernel/wifi_sha256.o \
           build/kernel/wifi_sae_keys.o \
