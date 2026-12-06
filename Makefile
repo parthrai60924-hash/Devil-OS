@@ -29,6 +29,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/aml.o \
           build/kernel/acpi_sleep.o \
           build/kernel/acpi_s3.o \
+          build/kernel/acpi_s3_transaction.o \
           build/kernel/acpi_s3_wake.o \
           build/kernel/acpi_resume.o \
           build/kernel/acpi_cpu_context.o \
