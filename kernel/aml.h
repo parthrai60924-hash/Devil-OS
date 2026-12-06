@@ -8,7 +8,7 @@ enum { AML_MAX_OBJECTS=64, AML_MAX_PACKAGE=24, AML_MAX_DEPTH=8 };
 typedef struct { unsigned count,is_package,reg_mask; uint64_t item[AML_MAX_PACKAGE]; uint32_t reg_meta[AML_MAX_PACKAGE]; } aml_value;
 typedef struct { unsigned depth;uint32_t seg[AML_MAX_DEPTH]; } aml_path;
 typedef struct { aml_path path; uint8_t method,argc; aml_value value; const uint8_t *body; size_t length;
-    uint64_t address;unsigned space,region,bit_offset,bit_length;
+    uint64_t address;unsigned space,region,bit_offset,bit_length,processor,processor_id;
 } aml_object;
 typedef struct {
     void *ctx;
