@@ -11,6 +11,7 @@ import time
 
 p = argparse.ArgumentParser()
 p.add_argument("iso")
+p.add_argument("--amd-mp", action="store_true")
 p.add_argument("--usb", action="store_true")
 p.add_argument("--mouse", action="store_true")
 p.add_argument("--usb-multi", action="store_true")
@@ -38,6 +39,9 @@ with tempfile.TemporaryDirectory() as td:
            "-serial", "file:" + str(log), "-monitor", "none",
            "-qmp", "unix:" + sock + ",server=on,wait=off", "-nic", "none",
            "-no-reboot", "-no-shutdown"]
+    if a.amd_mp:
+        cmd[cmd.index("-smp")+1]="4"
+        cmd += ["-cpu", "EPYC"]
     if a.usb_multi or a.usb_hub or a.usb_super or a.usb_high or a.usb_write:
         cmd += ["-device", "qemu-xhci,id=xhci,p2=8,p3=4" if a.usb_high else "qemu-xhci,id=xhci"]
         if a.usb_hub:
@@ -89,6 +93,13 @@ with tempfile.TemporaryDirectory() as td:
         raise RuntimeError("Missing guest marker: " + marker)
     try:
         wait_for("Desktop displayed.", 65)
+        if a.amd_mp:
+            wait_for("CPU: AP power service ready: 3/3 AMD: 3", 10)
+            wait_for("CPU: AP sample acknowledgments: 3/3", 10)
+            wait_for("CPU: AP policy acknowledgments: 3/3", 10)
+            wait_for("CPU: AP power mailbox round trip verified.", 10)
+            wait_for("CPU: AP periodic acknowledgments: 3/3", 15, count=2)
+            print("AMD four-vCPU power mailbox and repeated sampling verified; physical CPPC not verified")
         if a.soft3d:
             wait_for("GPU3D: native CPU triangle and depth demo verified.", 5)
             print("QEMU native software 3D demo passed")
