@@ -1,0 +1,12 @@
+#ifndef DEVIL_WIFI_CCMP_H
+#define DEVIL_WIFI_CCMP_H
+#include <stddef.h>
+#include <stdint.h>
+/* Narrow non-QoS infrastructure CCMP, excluding fragmentation and A-MSDU.
+ * Separate per-key packet-number state; never reset with the same key. */
+typedef struct {uint8_t key[16];uint64_t tx_pn,rx_pn;unsigned index,valid;} wifi_ccmp;
+int wifi_ccmp_install(wifi_ccmp *,const uint8_t *,unsigned,uint64_t);
+void wifi_ccmp_clear(wifi_ccmp *);
+size_t wifi_ccmp_seal(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
+size_t wifi_ccmp_open(wifi_ccmp *,const uint8_t *,size_t,uint8_t *,size_t);
+#endif
