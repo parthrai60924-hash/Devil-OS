@@ -29,7 +29,10 @@ int ar9285_read_tables(ar9285_read_word read,void *ctx,ar9285_tables *out){
     for(unsigned i=0;i<4;i++)count+=(mask>>i)&1;
     if(!count||count>2||!bins(raw+120,1,0)||!bins(raw+183,5,4)||
        !bins(raw+198,5,4)||!bins(raw+213,9,8)||!bins(raw+240,9,8))return 0;
-    ar9285_tables t={0};t.gain_mask=mask;t.overlap=raw[76];t.ht40_delta=raw[82];
+    ar9285_tables t;
+    /* Volatile byte stores prevent freestanding compiler lowering to memset. */
+    for(unsigned i=0;i<sizeof(t);i++)((volatile uint8_t *)&t)[i]=0;
+    t.gain_mask=mask;t.overlap=raw[76];t.ht40_delta=raw[82];
     copy(t.channel_bin,raw+120,3);
     for(unsigned p=0;p<3;p++){
         copy(&t.power[p][0][0],raw+123+p*20,10);
@@ -41,7 +44,9 @@ int ar9285_read_tables(ar9285_read_word read,void *ctx,ar9285_tables *out){
     copy(&t.cck[0][0],raw+183,15);copy(&t.ofdm[0][0],raw+198,15);
     copy(&t.ht20[0][0],raw+213,27);copy(&t.ht40[0][0],raw+240,27);
     copy(t.ctl_index,raw+267,12);copy(&t.ctl_edges[0][0],raw+279,96);
-    *out=t;return 1;
+    /* Avoid compiler-generated libc memcpy for the aggregate assignment. */
+    for(unsigned i=0;i<sizeof(t);i++)((volatile uint8_t *)out)[i]=((const uint8_t *)&t)[i];
+    return 1;
 }
 static int idle(const ar9285_reset_io *io){
     if(!io||!io->read||!io->write)return 0;
