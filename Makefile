@@ -35,6 +35,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/wifi_crypto.o \
           build/kernel/wifi_sha256.o \
           build/kernel/wifi_sae_keys.o \
+          build/kernel/wifi_sae_session.o \
           build/kernel/wifi_pmf.o \
           build/kernel/wifi_p256_validate.o \
           build/kernel/wifi_aes.o \
