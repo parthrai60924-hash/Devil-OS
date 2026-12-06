@@ -9,6 +9,15 @@ static unsigned seq[32],count,fail_suspend,fail_resume;
 static int suspend_dev(void *p){unsigned id=*(unsigned *)p;seq[count++]=id;return id!=fail_suspend;}
 static int resume_dev(void *p){unsigned id=*(unsigned *)p;seq[count++]=id+10;return id!=fail_resume;}
 static int prepare(void){return acpi_s3_prepare(&t,&r,facs,sizeof facs,code,sizeof code,0x8000,0x100000,0xffff800000010000ull,0xffffffff80001000ull);}
+static uint8_t ap_page[4096];
+static acpi_ap_restart_state ap_state;
+static uint64_t clock_us;
+static unsigned allow_start,launched;
+static int stopped(void *ctx,unsigned id){(void)ctx;assert(id==2);return allow_start;}
+static int launch(void *ctx,unsigned id,uint32_t phys){(void)ctx;assert(id==2&&phys==0x9000);seq[count++]=20;launched=1;return 1;}
+static int online(void *ctx,unsigned id){(void)ctx;return id==2&&launched;}
+static uint64_t now(void *ctx){(void)ctx;return clock_us;}
+static void relax(void *ctx){(void)ctx;clock_us+=100;}
 int main(void){
     unsigned ids[]={1,2};
     for(unsigned i=0;i<2;i++)assert(acpi_resume_add(&r,(acpi_resume_device){&ids[i],suspend_dev,resume_dev}));
@@ -24,5 +33,14 @@ int main(void){
     facs[0]='F';assert(prepare());facs[0]='X';
     assert(!acpi_s3_finish(&t)&&t.saved.armed&&r.asleep==3);
     facs[0]='F';assert(acpi_s3_finish(&t)&&!r.asleep);
-    puts("ACPI S3 transaction preparation, FACS cleanup and device resume retry tests passed (mock platform).");
+    count=0;assert(prepare());
+    const acpi_ap_restart_target ap={2,ap_page,0x9000,0x100000,0xffff800000020000ull,0xffffffff80002000ull};
+    const acpi_ap_restart_ops ap_ops={0,stopped,launch,online,now,relax};
+    assert(acpi_ap_restart_prepare(&ap_state,&ap,1,0));
+    assert(acpi_s3_bind_aps(&t,&ap_state,&ap,&ap_ops,1000));
+    assert(!acpi_s3_finish_after_wake(&t)&&t.woke&&r.asleep==3&&count==2);
+    assert(!acpi_s3_finish(&t)&&r.asleep==3);
+    allow_start=1;assert(acpi_s3_finish_after_wake(&t)&&!t.prepared&&!r.asleep);
+    assert(count==5&&seq[2]==20&&seq[3]==11&&seq[4]==12);
+    puts("ACPI S3 transaction and AP restart-before-device-resume tests passed (mock platform).");
 }
