@@ -31,11 +31,11 @@ static void write_address(volatile uint32_t *base, unsigned offset, uint64_t add
 
 static int wait_bits(volatile uint32_t *reg, uint32_t mask, uint32_t expected)
 {
-    uint64_t first = timer_get_ticks();
+    uint64_t first = timer_monotonic_ticks();
     for (unsigned i = 0; i < 5000000; i++) {
         if ((*reg & mask) == expected)
             return 1;
-        if (timer_get_ticks() - first >= 100)
+        if (timer_monotonic_ticks() - first >= 100)
             break;
         __asm__ volatile ("pause");
     }
@@ -156,13 +156,13 @@ static void dispatch(const xevent *e){
     arm_report(d,id);
 }
 static int wait_event(unsigned type,uint64_t address,xevent *e){
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned i=0;i<10000000;i++){
         if(take_event(e)){
             if(((e->d>>10)&63)==type&&event_pointer(e)==address)return 1;
             dispatch(e);
         }
-        if(timer_get_ticks()-start>=200)break;
+        if(timer_monotonic_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
     return 0;
@@ -192,7 +192,7 @@ static int control(usb_slot *d,uint8_t bm,uint8_t req,uint16_t value,uint16_t in
     uint64_t last=push_trb(r,0,0,(4u<<10)|(1u<<5)|((!length||!in)?1u<<16:0));
     doorbells[d->slot]=1;
     unsigned received=length;
-    uint64_t start=timer_get_ticks();
+    uint64_t start=timer_monotonic_ticks();
     for(unsigned i=0;i<10000000;i++){
         xevent e;
         if(take_event(&e)){
@@ -204,7 +204,7 @@ static int control(usb_slot *d,uint8_t bm,uint8_t req,uint16_t value,uint16_t in
                 else break;
             }else dispatch(&e);
         }
-        if(timer_get_ticks()-start>=200)break;
+        if(timer_monotonic_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
     d->failed=1;return 0;
@@ -257,8 +257,8 @@ static int hub_status(usb_slot *d,unsigned port,unsigned *state,unsigned *change
     return 1;
 }
 static void delay_ticks(unsigned ticks){
-    uint64_t start=timer_get_ticks();
-    for(unsigned i=0;i<10000000&&timer_get_ticks()-start<ticks;i++)__asm__ volatile("pause");
+    uint64_t start=timer_monotonic_ticks();
+    for(unsigned i=0;i<10000000&&timer_monotonic_ticks()-start<ticks;i++)__asm__ volatile("pause");
 }
 static int enumerate(unsigned root,unsigned speed,unsigned route,unsigned depth,unsigned parent,unsigned port);
 static int probe_bot(usb_slot *d,unsigned out,unsigned in);
@@ -414,7 +414,6 @@ int xhci_control_transfer(unsigned slot,unsigned request_type,unsigned request,u
     if(actual)*actual=0;
     if(!slot||slot>slot_limit||request_type>255||request>255||value>65535||index>65535||length>4096||(length&&!data))return 0;
     if(!(request_type&0x60)&&!(request_type&0x80)&&(request==5||request==9||request==11||((request_type&31)==2&&request==1)))return 0;
-    if(!(request_type&0x60)&&!(request_type&0x80)&&(request==5||request==9||request==11||((request_type&31)==2&&request==1)))return 0;
     usb_slot *d=&devices[slot];
     if(!d->active||d->failed||host_failed)return 0;
     uint8_t *bytes=data;
@@ -524,7 +523,7 @@ void xhci_poll(void){
             if(p->protocol&&p->stalled&&recover_stall(d,id)){p->live=1;arm_report(d,id);}
         }
     }
-    uint64_t now=timer_get_ticks();
+    uint64_t now=timer_monotonic_ticks();
     if(now-topology_tick>=25){topology_tick=now;poll_topology();}
 }
 

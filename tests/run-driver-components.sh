@@ -108,3 +108,6 @@ echo "Native CPU triangle rasterizer, vertex/fragment callback, texture and dept
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gfx-api-test.c kernel/gfx_api.c kernel/soft3d.c kernel/gpu_inventory.c -o "$tmp/gfx-api-test"
 "$tmp/gfx-api-test"
 echo "Native immediate and recorded graphics API equivalence and GPU vendor classification tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/aml-scope-test.c kernel/aml.c -o "$tmp/aml-scope-test"
+"$tmp/aml-scope-test"

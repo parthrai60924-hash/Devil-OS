@@ -18,3 +18,5 @@ A SuperSpeed SCSI Bulk-Only Transport interface is probed with a read-only INQUI
 ## Remaining limitations
 
 No alternate-setting selection, continuous or high-bandwidth isochronous scheduling, streams, USB 3.2 custom speed-ID mapping, arbitrary HID report parsing, multiple host controllers, fully generalized hub/TT support or complete mass-storage class driver. Polling may block briefly on control requests. The implementation is experimental and not certified for real hardware.
+
+Latest run 47629583476 failed the USB unplug/replug slot-release marker while the guest PIT was stalled. xHCI polling, delays and command deadlines now use the existing HPET-backed monotonic clock instead of scheduler ticks. Host fixture supplies a stalled PIT and advancing monotonic clock. EHCI descriptor build/test is no longer skipped merely because an earlier USB test fails; the subsequent bulk case still requires its own successful boot. Retest required.

@@ -12,7 +12,8 @@ uint64_t pci_mmio_bar0(const pci_device_t *d){(void)d;return 0;}
 uint16_t pci_read_command(const pci_device_t *d){(void)d;return 0;}
 void pci_write_command(const pci_device_t *d,uint16_t v){(void)d;(void)v;}
 void serial_print(const char *s){(void)s;}
-uint64_t timer_get_ticks(void){static uint64_t tick;return tick++;}
+uint64_t timer_get_ticks(void){return 0;} /* stalled scheduler PIT */
+uint64_t timer_monotonic_ticks(void){static uint64_t tick;return tick++;}
 int usb_desktop_keyboard_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==35);assert(p&&n==8);reports++;return 1;}
 int usb_desktop_mouse_report_source(unsigned id,const uint8_t *p,size_t n){assert(id==67);assert(p&&n==3);reports++;return 1;}
 void usb_desktop_disconnect_source(unsigned id){assert(id==35||id==67);disconnects++;}
