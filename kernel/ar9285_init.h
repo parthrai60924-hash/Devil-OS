@@ -26,4 +26,11 @@ enum { AR9285_INIT_OFF, AR9285_INIT_VALIDATED, AR9285_INIT_RESET,
     AR9285_INIT_READY, AR9285_INIT_ERROR };
 typedef struct {unsigned state,failed_stage;int noise_dbm;unsigned pa_offset;} ar9285_init_result;
 int ar9285_initialize(const ar9285_init_config *,ar9285_init_result *,wifi_transport *);
+/* Serialized channel change between associations. Caller must detach and
+ * stop the Wi-Fi manager first. The supplied configuration must contain
+ * calibrated targets for the new channel, not reused old-channel targets.
+ * On failed initialization the radio remains stopped; never resume an old
+ * configuration without validating it again. */
+int ar9285_switch_channel(const ar9285_init_config *,unsigned channel,
+    ar9285_init_result *,wifi_transport *);
 #endif

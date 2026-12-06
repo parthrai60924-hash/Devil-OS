@@ -48,3 +48,32 @@ error:
     if(!e->bus_master(io->ctx,0))e->state=AR9285_DMA_FAULT;
     return 0;
 }
+
+int ar9285_switch_channel(const ar9285_init_config *c,unsigned channel,
+    ar9285_init_result *s,wifi_transport *out){
+    if(!c||!s||!out||!c->transport||!c->transport->engine||!c->policy||
+       !c->eeprom||!c->legacy||!c->board_setup||!c->verify||
+       channel<1||channel>13||c->legacy->channel!=channel||
+       (c->ht&&(c->ht->primary!=channel||c->ht->secondary)))return 0;
+    ar9285_transport *t=c->transport;
+    ar9285_engine *e=t->engine;
+    if(!e->io.read||!e->io.write||!e->io.delay||!e->bus_master||
+       e->state==AR9285_DMA_FAULT||c->high_power>1)return 0;
+    /* Reject forbidden channels before touching the active radio. The EEPROM
+     * identity is checked again by initialize after stopping DMA. */
+    unsigned bit=1u<<(channel-1);
+    if(!(c->policy->board_channels&c->policy->local_channels&bit)||
+       (c->policy->passive_channels&bit))return 0;
+    *out=(wifi_transport){0};
+    s->state=AR9285_INIT_OFF;s->failed_stage=0;s->noise_dbm=0;s->pa_offset=0;
+    if(!ar9285_transport_stop(t)){
+        s->state=AR9285_INIT_ERROR;return 0;
+    }
+    t->channel=channel;
+    if(!ar9285_initialize(c,s,out)){
+        t->active=0;t->channel=0;
+        *out=(wifi_transport){0};
+        return 0;
+    }
+    return 1;
+}

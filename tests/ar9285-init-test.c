@@ -18,5 +18,13 @@ int main(void){
     assert(!ar9285_initialize(0,&r,&out)&&r.state==AR9285_INIT_OFF);
     assert(!ar9285_initialize(&c,&r,&out)&&r.state==AR9285_INIT_ERROR&&!writes&&!out.tx&&masters==1);
     t.active=1;assert(!ar9285_initialize(&c,&r,&out)&&masters==1);
+    t.active=0;power.channel=6;
+    assert(!ar9285_switch_channel(&c,6,&r,&out)&&t.channel==1&&masters==1);
+    p.board_channels=p.local_channels=32;
+    p.passive_channels=32;
+    assert(!ar9285_switch_channel(&c,6,&r,&out)&&t.channel==1&&masters==1);
+    p.passive_channels=0;
+    assert(!ar9285_switch_channel(&c,6,&r,&out)&&t.channel==0&&!t.active&&masters==2);
+    assert(r.state==AR9285_INIT_ERROR&&!out.tx);
     return 0;
 }
