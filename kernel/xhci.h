@@ -6,4 +6,6 @@ const char *xhci_status(void);
 unsigned xhci_port_count(void);
 int xhci_port_connected(unsigned port);
 
+void xhci_poll(void);
+
 #endif

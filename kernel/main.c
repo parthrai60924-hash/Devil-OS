@@ -185,6 +185,7 @@ void kernel_main(void)
     serial_print("Desktop displayed.\r\n");
 
     for (;;) {
+        xhci_poll();
         char key = keyboard_poll();
 
         if (key && gui_handle_key(key)) {
