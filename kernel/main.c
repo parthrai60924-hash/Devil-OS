@@ -29,6 +29,7 @@
 #include "ar9285.h"
 #include "cpu_power.h"
 #include "thermal_decode.h"
+#include "mmio.h"
 
 __attribute__((used, section(".requests_start")))
 static volatile uint64_t request_start_marker[4] = {
@@ -141,60 +142,183 @@ static void report_amd_tctl(void){
     print_number((unsigned)t/1000);serial_print(" C (control temperature)\r\n");
 }
 
-/* Opt-in AP-local power inventory. APs never join the BSP scheduler,
- * touch PCI or use the serial driver. Their stacks remain reserved. */
+/* Opt-in AP power service. APs own their local MSRs, never enter the
+ * BSP scheduler, and never touch PCI or the serial driver. xAPIC only. */
 __attribute__((used, section(".requests")))
 static volatile struct limine_mp_request power_mp={
     .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=0
 };
-enum {POWER_AP_MAX=64};
+enum {POWER_AP_MAX=64, POWER_IPI=0xf1};
+enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2};
 static struct __attribute__((packed)){uint16_t limit;uint64_t base;} power_ap_idt;
+static struct __attribute__((packed)){
+    uint16_t lo,cs;uint8_t ist,flags;uint16_t mid;uint32_t hi,reserved;
+} power_gates[256];
 static uint16_t power_ap_cs;
-static struct {unsigned done,amd,cppc,counters,policy;} power_ap[POWER_AP_MAX];
+static uint64_t power_ap_cr3;
+static volatile uint32_t *power_lapic __attribute__((used));
+extern int x86_read_msr_safe(uint32_t,uint64_t *);
+static struct {
+    unsigned ready,seq,ack,command,pressure;
+    unsigned lapic,amd,cppc,counters,policy,ratio,ratio_valid;
+    uint64_t previous_a,previous_r;
+    unsigned previous_valid;
+} power_ap[POWER_AP_MAX];
+static unsigned power_ap_count;
+
+__attribute__((naked,used)) static void power_ap_irq(void){
+    __asm__ volatile("pushq %rax\n"
+                     "movq power_lapic(%rip),%rax\n"
+                     "movl $0,0xb0(%rax)\n"
+                     "popq %rax\n"
+                     "iretq\n");
+}
+static void power_ap_gate(unsigned v,void (*handler)(void)){
+    uint64_t addr=(uint64_t)handler;
+    power_gates[v].lo=(uint16_t)addr;power_gates[v].cs=power_ap_cs;
+    power_gates[v].ist=0;power_gates[v].flags=0x8e;
+    power_gates[v].mid=(uint16_t)(addr>>16);
+    power_gates[v].hi=(uint32_t)(addr>>32);power_gates[v].reserved=0;
+}
 static void power_ap_entry(struct limine_mp_info *cpu){
     __asm__ volatile("cli":::"memory");
     unsigned i=(unsigned)cpu->extra_argument;
-    uint16_t cs;__asm__ volatile("mov %%cs,%0":"=r"(cs));
-    if(i<POWER_AP_MAX){
-        if(cs==power_ap_cs){
-            __asm__ volatile("lidt %0"::"m"(power_ap_idt):"memory");
-            cpu_power_caps caps=cpu_power_capabilities();
-            uint64_t a,r;
-            power_ap[i].amd=caps.amd;
-            power_ap[i].cppc=caps.amd_cppc;
-            power_ap[i].counters=cpu_read_perf_counters(&a,&r);
-            if(caps.amd_cppc)power_ap[i].policy=cpu_enable_amd_cppc_auto();
+    uint16_t cs;uint64_t cr3,apic;
+    __asm__ volatile("mov %%cs,%0":"=r"(cs));
+    __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
+    if(i>=POWER_AP_MAX||cs!=power_ap_cs||cr3!=power_ap_cr3)
+        for(;;)__asm__ volatile("cli; hlt":::"memory");
+    __asm__ volatile("lidt %0"::"m"(power_ap_idt):"memory");
+    if(!x86_read_msr_safe(0x1b,&apic)||(apic&0xc00)!=0x800||
+       (power_lapic[0x20/4]>>24)!=cpu->lapic_id)
+        for(;;)__asm__ volatile("cli; hlt":::"memory");
+    unsigned max_lvt=(power_lapic[0x30/4]>>16)&255;
+    /* Disable AP-local timer and interrupt sources; only mailbox IPIs wake AP. */
+    power_lapic[0x320/4]|=1u<<16;
+    power_lapic[0x350/4]|=1u<<16;
+    if(max_lvt>=3)power_lapic[0x370/4]|=1u<<16;
+    if(max_lvt>=4)power_lapic[0x340/4]|=1u<<16;
+    if(max_lvt>=5)power_lapic[0x330/4]|=1u<<16;
+    if(max_lvt>=6)power_lapic[0x2f0/4]|=1u<<16;
+    power_lapic[0x80/4]=0;
+    power_lapic[0xf0/4]=(power_lapic[0xf0/4]&~255u)|0x1ffu;
+    cpu_power_caps caps=cpu_power_capabilities();
+    power_ap[i].amd=caps.amd;power_ap[i].cppc=caps.amd_cppc;
+    __atomic_store_n(&power_ap[i].ready,1,__ATOMIC_RELEASE);
+    unsigned seen=0;
+    for(;;){
+        unsigned seq=__atomic_load_n(&power_ap[i].seq,__ATOMIC_ACQUIRE);
+        if(seq==seen){
+            /* IF is clear while checking mailbox. STI/HLT prevents lost wakeups. */
+            __asm__ volatile("sti; hlt; cli":::"memory");
+            continue;
         }
-        __atomic_store_n(&power_ap[i].done,1,__ATOMIC_RELEASE);
+        uint64_t a,r;unsigned ratio;
+        power_ap[i].counters=cpu_read_perf_counters(&a,&r);
+        power_ap[i].ratio_valid=0;
+        if(power_ap[i].counters){
+            if(power_ap[i].previous_valid&&cpu_perf_ratio_percent(
+               power_ap[i].previous_a,power_ap[i].previous_r,a,r,&ratio)){
+                power_ap[i].ratio=ratio;power_ap[i].ratio_valid=1;
+            }
+            power_ap[i].previous_a=a;power_ap[i].previous_r=r;
+        }
+        power_ap[i].previous_valid=power_ap[i].counters;
+        unsigned cmd=power_ap[i].command;
+        power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
+                           cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):0;
+        seen=seq;
+        __atomic_store_n(&power_ap[i].ack,seen,__ATOMIC_RELEASE);
     }
-    for(;;)__asm__ volatile("cli; hlt":::"memory");
+}
+static int power_send_ipi(unsigned lapic){
+    if(lapic>255)return 0;
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli":"=r"(flags)::"memory");
+    unsigned tries;
+    for(tries=0;tries<100000;tries++){
+        if(!(power_lapic[0x300/4]&(1u<<12)))break;
+        __asm__ volatile("pause");
+    }
+    if(tries<100000){
+        power_lapic[0x310/4]=lapic<<24;
+        power_lapic[0x300/4]=POWER_IPI;
+    }
+    if(flags&(1u<<9))__asm__ volatile("sti":::"memory");
+    return tries<100000;
+}
+static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applied){
+    unsigned sent[POWER_AP_MAX]={0};
+    unsigned good=0;*applied=0;
+    for(unsigned i=0;i<power_ap_count;i++){
+        if(!__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE))continue;
+        unsigned seq=__atomic_load_n(&power_ap[i].seq,__ATOMIC_RELAXED);
+        if(__atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)!=seq)continue;
+        power_ap[i].command=cmd;power_ap[i].pressure=pressure;
+        sent[i]=seq+1;
+        if(!sent[i])sent[i]=1;
+        __atomic_store_n(&power_ap[i].seq,sent[i],__ATOMIC_RELEASE);
+        if(!power_send_ipi(power_ap[i].lapic))sent[i]=0;
+    }
+    uint64_t start=timer_get_ticks();
+    for(unsigned tries=0;tries<10000000;tries++){
+        unsigned pending=0;
+        for(unsigned i=0;i<power_ap_count;i++)if(sent[i]&&
+            __atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)!=sent[i])pending++;
+        if(!pending||timer_get_ticks()-start>=200)break;
+        __asm__ volatile("pause");
+    }
+    for(unsigned i=0;i<power_ap_count;i++)if(sent[i]&&
+        __atomic_load_n(&power_ap[i].ack,__ATOMIC_ACQUIRE)==sent[i]){
+        good++;*applied+=power_ap[i].policy;
+    }
+    return good;
 }
 static void power_mp_probe(void){
     struct limine_mp_response *mp=power_mp.response;
-    if(!mp||!mp->cpus)return;
-    __asm__ volatile("sidt %0":"=m"(power_ap_idt));
+    uint64_t apic;
+    if(!mp||!mp->cpus||(mp->flags&1)||!x86_read_msr_safe(0x1b,&apic)||
+       (apic&0xc00)!=0x800)return;
+    power_lapic=mmio_map_boot_window(apic&UINT64_C(0xffffff000),4096);
+    if(!power_lapic)return;
+    struct __attribute__((packed)){uint16_t limit;uint64_t base;} bsp_idt;
+    __asm__ volatile("sidt %0":"=m"(bsp_idt));
     __asm__ volatile("mov %%cs,%0":"=r"(power_ap_cs));
+    __asm__ volatile("mov %%cr3,%0":"=r"(power_ap_cr3));
+    if(bsp_idt.limit+1u<sizeof(power_gates))return;
+    const unsigned char *src=(const unsigned char *)bsp_idt.base;
+    unsigned char *dst=(unsigned char *)power_gates;
+    for(unsigned i=0;i<sizeof(power_gates);i++)dst[i]=src[i];
+    /* Use a dedicated AP IDT: no external IRQ ever invokes the BSP scheduler. */
+    for(unsigned i=32;i<255;i++)power_ap_gate(i,power_ap_irq);
+    power_ap_idt.limit=sizeof(power_gates)-1;power_ap_idt.base=(uint64_t)power_gates;
     unsigned n=0;
     for(uint64_t i=0;i<mp->cpu_count&&n<POWER_AP_MAX;i++){
         struct limine_mp_info *cpu=mp->cpus[i];
-        if(!cpu||cpu->lapic_id==mp->bsp_lapic_id)continue;
-        cpu->extra_argument=n++;
+        if(!cpu||cpu->lapic_id==mp->bsp_lapic_id||cpu->lapic_id>255)continue;
+        power_ap[n].lapic=cpu->lapic_id;cpu->extra_argument=n++;
         __atomic_store_n(&cpu->goto_address,power_ap_entry,__ATOMIC_RELEASE);
     }
+    power_ap_count=n;
     uint64_t start=timer_get_ticks();
-    for(unsigned tries=0;tries<5000000;tries++){
-        unsigned done=0;
-        for(unsigned i=0;i<n;i++)done+=__atomic_load_n(&power_ap[i].done,__ATOMIC_ACQUIRE);
-        if(done==n||timer_get_ticks()-start>=100)break;
+    for(unsigned tries=0;tries<10000000;tries++){
+        unsigned ready=0;
+        for(unsigned i=0;i<n;i++)ready+=__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE);
+        if(ready==n||timer_get_ticks()-start>=200)break;
         __asm__ volatile("pause");
     }
-    unsigned done=0,amd=0,policy=0;
-    for(unsigned i=0;i<n;i++)if(__atomic_load_n(&power_ap[i].done,__ATOMIC_ACQUIRE)){
-        done++;amd+=power_ap[i].amd;policy+=power_ap[i].policy;
+    unsigned ready=0,amd=0,applied=0;
+    for(unsigned i=0;i<n;i++)if(__atomic_load_n(&power_ap[i].ready,__ATOMIC_ACQUIRE)){
+        ready++;amd+=power_ap[i].amd;
     }
-    serial_print("CPU: AP power probes completed: ");print_number(done);
-    serial_print("/");print_number(n);serial_print(" AMD: ");print_number(amd);
-    serial_print(" CPPC requests verified: ");print_number(policy);serial_print("\r\n");
+    serial_print("CPU: AP power service ready: ");print_number(ready);
+    serial_print("/");print_number(n);serial_print(" AMD: ");print_number(amd);serial_print("\r\n");
+    unsigned done=power_mp_request(POWER_SAMPLE,0,&applied);
+    serial_print("CPU: AP sample acknowledgments: ");print_number(done);serial_print("/");print_number(n);serial_print("\r\n");
+    done=power_mp_request(POWER_AUTO,0,&applied);
+    serial_print("CPU: AP policy acknowledgments: ");print_number(done);serial_print("/");print_number(n);
+    serial_print(" CPPC requests verified: ");print_number(applied);serial_print("\r\n");
+    if(n&&ready==n&&done==n)serial_print("CPU: AP power mailbox round trip verified.\r\n");
 }
 
 /* Give the artwork time to be seen, even if no timer ticks arrive. */
@@ -263,12 +387,12 @@ void kernel_main(void)
     platform_acpi_init();
     if(boot_option("ar9285-probe"))ar9285_probe();
     cpu_power_caps power=cpu_power_capabilities();
-    int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test"));
-    int power_governor=power.amd&&boot_option("power-governor-test");
+    int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test")||boot_option("power-mp-governor-test"));
+    int power_governor=power.amd&&(boot_option("power-governor-test")||boot_option("power-mp-governor-test"));
     if(power.amd){
         serial_print("CPU: AMD power-management path.\r\n");
         if(power_monitor)report_amd_tctl();
-        if(boot_option("power-mp-test"))power_mp_probe();
+        if(boot_option("power-mp-test")||boot_option("power-mp-governor-test"))power_mp_probe();
         unsigned state;
         cpu_amd_cppc_info info;
         uint64_t actual,reference;
@@ -440,7 +564,14 @@ void kernel_main(void)
                     }
                     prev_a=a;prev_r=r;prev_valid=1;
                 }else prev_valid=0;
-                if(seconds%5==0)report_amd_tctl();
+                if(seconds%5==0){
+                    report_amd_tctl();
+                    if(power_ap_count){
+                        unsigned applied;
+                        unsigned replies=power_mp_request(power_governor?POWER_TARGET:POWER_SAMPLE,pressure,&applied);
+                        serial_print("CPU: AP periodic acknowledgments: ");print_number(replies);serial_print("/");print_number(power_ap_count);serial_print("\r\n");
+                    }
+                }
             }
             if(seconds%30==0) gui_refresh_native_battery();
 
