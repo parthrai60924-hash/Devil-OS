@@ -263,7 +263,12 @@ static int call(const aml_namespace *ns,const aml_object *o,const uint64_t *args
     aml_path parent;path_copy(&parent,&o->path);parent.depth--;
     cursor c={o->body,o->body+o->length,budget,&parent};frame f;
     f.argc=argc;for(unsigned i=0;i<7;i++)f.arg[i]=i<argc?args[i]:0;for(unsigned i=0;i<8;i++)f.local[i]=0;
-    return execute(ns,&c,&f,depth+1,out,0)==2;
+    int result=execute(ns,&c,&f,depth+1,out,0);
+    if(result==2)return 1;
+    /* AML methods need not contain ReturnOp. Their implicit result is
+     * Uninitialized; expose that as integer zero to this bounded evaluator. */
+    if(result==1){out->count=1;out->is_package=0;out->item[0]=0;return 1;}
+    return 0;
 }
 int aml_eval_path(const aml_namespace *ns,const char *segments,unsigned count,const uint64_t *args,unsigned argc,aml_value *out){
     if(!ns||!segments||!count||count>AML_MAX_DEPTH||!out||argc>7||(argc&&!args))return 0;
