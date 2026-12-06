@@ -201,3 +201,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-frag-test.c kernel/wifi_frag.c -o "$tmp/wifi-frag-test"
 "$tmp/wifi-frag-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-amsdu-crypto-test.c kernel/wifi_amsdu_crypto.c kernel/wifi_amsdu.c kernel/wifi_ccmp.c kernel/wifi_aes.c kernel/wifi_crypto.c -o "$tmp/wifi-amsdu-crypto-test"
+"$tmp/wifi-amsdu-crypto-test"
