@@ -198,3 +198,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-init-test.c kernel/ar9285_init.c kernel/ar9285_eeprom.c kernel/ar9285_reset.c kernel/ar9285_cal.c kernel/ar9285_tables.c kernel/ar9285_power.c kernel/ar9285_regulatory.c kernel/ar9285_transport.c kernel/ar9285_engine.c kernel/ar9285_dma.c -o "$tmp/ar9285-init-test"
 "$tmp/ar9285-init-test"
+
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-frag-test.c kernel/wifi_frag.c -o "$tmp/wifi-frag-test"
+"$tmp/wifi-frag-test"
