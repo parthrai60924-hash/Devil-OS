@@ -41,7 +41,25 @@ int ar9285_switch_channel(const ar9285_init_config *,unsigned channel,
 /* Trusted kernel platform provider: success attests exclusive ownership,
  * a reserved 64 KiB BAR aperture and coherent identity DMA; populate policy,
  * calibrated targets, callbacks and radio parameters. Keep inputs valid.
- * The default weak implementation refuses activation. */
+ * The provider refuses activation without a matching trusted profile. */
+/* Only linked, trusted board code may supply this profile. No boot argument,
+ * AP advertisement or user file is a trust source. The platform attestation
+ * must independently establish exclusive ownership, the reserved BAR extent,
+ * and coherent identity DMA for the exact device and allocated pages.
+ * Board setup and RF verification are mandatory, not default-success stubs. */
+typedef struct {
+    ar9285_power_policy policy;
+    uint8_t mac[6];
+    char country[2];
+    unsigned indoor,channel,queue,rate,tries,power,duration,high_power,ctl_group;
+    int requested;
+    int (*attest)(void *,const ar9285_info *,uint64_t,const ar9285_transport *);
+    int (*board_setup)(void *,const ar9285_info *,const ar9285_tables *,unsigned);
+    int (*verify)(void *,unsigned,int);
+    void *ctx;
+} ar9285_platform_profile;
+/* Override in trusted board-specific kernel code with immutable profile data. */
+const ar9285_platform_profile *ar9285_platform_profile_get(void);
 int ar9285_platform_boot_config(ar9285_init_config *,ar9285_transport *,uint64_t);
 int ar9285_boot_activate(void);
 const wifi_transport *ar9285_boot_transport(void);

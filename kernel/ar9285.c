@@ -176,11 +176,7 @@ static int activation_master(void *ctx,int enable){
     pci_write_command(activation_device,next);
     return pci_read_command(activation_device)==next;
 }
-/* Optional trusted platform implementation; absence means no activation. */
-__attribute__((weak)) int ar9285_platform_boot_config(ar9285_init_config *c,
-    ar9285_transport *t,uint64_t bar){
-    (void)c;(void)t;(void)bar;return 0;
-}
+
 static wifi_transport boot_output;
 const wifi_transport *ar9285_boot_transport(void){
     return boot_radio.active&&!activation_fault?&boot_output:0;
@@ -196,7 +192,7 @@ int ar9285_boot_activate(void){
     if(!bar||(bar&4095)||bar>UINT64_MAX-0x10000||
        !ar9285_platform_boot_config(&c,&boot_radio,bar)||
        c.transport!=&boot_radio||boot_radio.engine!=&boot_engine||
-       !c.policy||!c.legacy||!c.board_setup||!c.verify){
+       !c.policy||!c.board_setup||!c.verify){
         status="AR9285 BOOT WAITING FOR TRUSTED PLATFORM CONFIG";
         goto report;
     }
