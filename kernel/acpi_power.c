@@ -3,6 +3,7 @@
 #include "aml.h"
 #include "acpi_sleep.h"
 #include "cpu_power.h"
+#include "memory.h"
 static uint16_t pm1a,pm1b,reset_port;
 static uint8_t reset_value;
 static unsigned sleep_a,sleep_b;
@@ -92,4 +93,51 @@ int acpi_power_sleep(unsigned state,const acpi_sleep_ops *ops){
     if(result==ACPI_SLEEP_RESUMED&&have&&!cpu_power_policy_restore(&saved))
         return ACPI_SLEEP_FAILED;
     return result;
+}
+
+/* This narrow backend only accepts naturally aligned ACPI NVS registers.
+ * All use is BSP-serialized; arbitrary memory or PCC descriptors are refused. */
+static int cppc_nvs_read(void *ctx,uint64_t addr,unsigned bytes,uint64_t *out){
+    (void)ctx;
+    if(!out||!(bytes==1||bytes==2||bytes==4||bytes==8)||addr%bytes)return 0;
+    volatile void *p=memory_acpi_nvs(addr,bytes);if(!p)return 0;
+    switch(bytes){
+        case 1:*out=*(volatile uint8_t *)p;break;
+        case 2:*out=*(volatile uint16_t *)p;break;
+        case 4:*out=*(volatile uint32_t *)p;break;
+        default:*out=*(volatile uint64_t *)p;break;
+    }
+    return 1;
+}
+static int cppc_nvs_write(void *ctx,uint64_t addr,unsigned bytes,uint64_t value){
+    (void)ctx;
+    if(!(bytes==1||bytes==2||bytes==4||bytes==8)||addr%bytes)return 0;
+    volatile void *p=memory_acpi_nvs(addr,bytes);if(!p)return 0;
+    switch(bytes){
+        case 1:*(volatile uint8_t *)p=(uint8_t)value;break;
+        case 2:*(volatile uint16_t *)p=(uint16_t)value;break;
+        case 4:*(volatile uint32_t *)p=(uint32_t)value;break;
+        default:*(volatile uint64_t *)p=value;break;
+    }
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return 1;
+}
+int acpi_power_cppc_open(unsigned processor_id,acpi_cppc *out){
+    if(!out)return 0;
+    out->ready=0;
+    if(!aml_ready)return 0;
+    const aml_object *cpu=0;
+    for(unsigned i=0;i<aml.count;i++){
+        const aml_object *o=&aml.objects[i];
+        if(o->method!=2||!o->processor||o->processor_id!=processor_id)continue;
+        if(cpu)return 0;cpu=o;
+    }
+    if(!cpu||cpu->path.depth>=AML_MAX_DEPTH)return 0;
+    char path[4*AML_MAX_DEPTH];
+    for(unsigned i=0;i<cpu->path.depth;i++)for(unsigned j=0;j<4;j++)
+        path[4*i+j]=(char)(cpu->path.seg[i]>>(8*j));
+    unsigned n=4*cpu->path.depth;
+    path[n]='_';path[n+1]='C';path[n+2]='P';path[n+3]='C';
+    aml_value v;const acpi_cppc_io io={0,cppc_nvs_read,cppc_nvs_write};
+    return aml_eval_path(&aml,path,cpu->path.depth+1,0,0,&v)&&acpi_cppc_open(out,&v,&io);
 }
