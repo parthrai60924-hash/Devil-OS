@@ -13,8 +13,8 @@ typedef struct {
     ar9285_read_word eeprom;
     void *eeprom_ctx;
     const ar9285_power_policy *policy;
-    const ar9285_rate_power *legacy;
-    const ar9285_ht_power *ht;
+    const ar9285_rate_power *legacy; /* deprecated: targets derived from EEPROM */
+    const ar9285_ht_power *ht; /* optional HT20 enable; targets ignored */
     int requested;
     unsigned high_power;
     int (*board_setup)(void *,const ar9285_info *,const ar9285_tables *,unsigned);
@@ -23,6 +23,8 @@ typedef struct {
     /* Jurisdiction must come from trusted platform configuration, never AP hints. */
     char country[2];
     unsigned indoor;
+    /* Trusted CTL regulatory group; zero selects conservative intersection. */
+    unsigned ctl_group;
 } ar9285_init_config;
 enum { AR9285_INIT_OFF, AR9285_INIT_VALIDATED, AR9285_INIT_RESET,
     AR9285_INIT_BOARD, AR9285_INIT_CALIBRATED, AR9285_INIT_POWER,
@@ -31,7 +33,7 @@ typedef struct {unsigned state,failed_stage;int noise_dbm;unsigned pa_offset;} a
 int ar9285_initialize(const ar9285_init_config *,ar9285_init_result *,wifi_transport *);
 /* Serialized channel change between associations. Caller must detach and
  * stop the Wi-Fi manager first. The supplied configuration must contain
- * calibrated targets for the new channel, not reused old-channel targets.
+ * trusted policy; EEPROM targets are recalculated for the new channel.
  * On failed initialization the radio remains stopped; never resume an old
  * configuration without validating it again. */
 int ar9285_switch_channel(const ar9285_init_config *,unsigned channel,

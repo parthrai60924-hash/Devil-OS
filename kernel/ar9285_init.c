@@ -827,12 +827,14 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
     s->state=AR9285_INIT_OFF;s->failed_stage=0;s->noise_dbm=0;s->pa_offset=0;
     *out=(wifi_transport){0};
     if(!c||!c->transport||!c->transport->engine||!c->eeprom||!c->policy||
-       !c->legacy||!c->board_setup||!c->verify||c->high_power>1)return 0;
+       !c->board_setup||!c->verify||c->high_power>1)return 0;
     ar9285_transport *t=c->transport;ar9285_engine *e=t->engine;
     const ar9285_reset_io *io=&e->io;
     if(t->active||e->state!=AR9285_DMA_OFF||!io->read||!io->write||!io->delay||!e->bus_master||
-       c->legacy->channel!=t->channel||(c->ht&&(c->ht->primary!=t->channel||c->ht->secondary)))return 0;
+       t->channel<1||t->channel>13||(c->ht&&c->ht->secondary))return 0;
     ar9285_info b;ar9285_tables tables;ar9285_pdadc pd;
+    ar9285_ctl_table ctl;ar9285_rate_power legacy;ar9285_ht_power ht;
+    unsigned group=c->ctl_group?c->ctl_group:0xe0;
     unsigned rev;int limit;
     ar9285_power_policy authenticated;
     if(!verified_policy(c,&authenticated))goto error;
@@ -842,6 +844,9 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
     if(b.rf_silent&1u)goto error; /* no GPIO RF-kill implementation */
     if(!ar9285_read_tables(c->eeprom,c->eeprom_ctx,&tables)||
        !ar9285_power_limit(&b,&authenticated,t->channel,c->requested,&limit)||
+       !ar9285_eeprom_read_ctl(c->eeprom,c->eeprom_ctx,&ctl)||
+       !ar9285_calculate_rate_power(&tables,&ctl,&b,&authenticated,group,
+           t->channel,0,limit,0,&legacy,&ht)||
        !ar9285_generate_pdadc(&tables,t->channel,&pd))goto error;
     s->state=AR9285_INIT_VALIDATED;
     if(io->read(io->ctx,0x0840)!=0||
@@ -857,8 +862,8 @@ int ar9285_initialize(const ar9285_init_config *c,ar9285_init_result *s,wifi_tra
        !ar9285_iq_calibrate(io)||!ar9285_noise_measure(io,&s->noise_dbm))goto error;
     s->state=AR9285_INIT_CALIBRATED;
     if(!ar9285_program_pdadc(io,&pd)||
-       !ar9285_program_legacy_power(io,&b,&authenticated,c->legacy,limit)||
-       (c->ht&&!ar9285_program_ht_power(io,&b,&authenticated,c->ht,limit,limit)))goto error;
+       !ar9285_program_legacy_power(io,&b,&authenticated,&legacy,limit)||
+       (c->ht&&!ar9285_program_ht_power(io,&b,&authenticated,&ht,limit,limit)))goto error;
     s->state=AR9285_INIT_POWER;
     /* RF quality and board-dependent power mapping must be verified before
      * the MAC can emit automatic acknowledgements or data frames. */
@@ -876,9 +881,8 @@ error:
 int ar9285_switch_channel(const ar9285_init_config *c,unsigned channel,
     ar9285_init_result *s,wifi_transport *out){
     if(!c||!s||!out||!c->transport||!c->transport->engine||!c->policy||
-       !c->eeprom||!c->legacy||!c->board_setup||!c->verify||
-       channel<1||channel>13||c->legacy->channel!=channel||
-       (c->ht&&(c->ht->primary!=channel||c->ht->secondary)))return 0;
+       !c->eeprom||!c->board_setup||!c->verify||
+       channel<1||channel>13||(c->ht&&c->ht->secondary))return 0;
     ar9285_transport *t=c->transport;
     ar9285_engine *e=t->engine;
     if(!e->io.read||!e->io.write||!e->io.delay||!e->bus_master||
