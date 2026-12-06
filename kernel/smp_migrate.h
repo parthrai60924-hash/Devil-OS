@@ -30,5 +30,6 @@ int smp_migrate_spawn(smp_migrate_pool *,uint64_t,smp_thread_fn,void *,void (*)(
 uint64_t *smp_migrate_tick(smp_migrate_pool *,unsigned,uint64_t *);
 int smp_migrate_entry(smp_migrate_pool *,unsigned,smp_thread_fn *,void **);
 int smp_migrate_exit(smp_migrate_pool *,unsigned);
+int smp_migrate_set_affinity(smp_migrate_pool *,smp_migrate_ticket,uint64_t);
 int smp_migrate_collect(smp_migrate_pool *,smp_migrate_ticket,unsigned *,uint64_t *);
 #endif
