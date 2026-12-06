@@ -129,3 +129,7 @@ echo "USB read-only block backend and stale mount rejection tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/acpi-cppc-test.c kernel/acpi_cppc.c kernel/aml.c -o "$tmp/acpi-cppc-test"
 "$tmp/acpi-cppc-test"
 echo "ACPI direct shared-memory CPPC descriptor and performance-limit tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -Ikernel tests/smp-work-test.c kernel/smp_work.c -o "$tmp/smp-work-test"
+"$tmp/smp-work-test"
+echo "Concurrent SMP bounded work scheduler tests passed."
