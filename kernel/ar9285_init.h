@@ -38,4 +38,11 @@ int ar9285_initialize(const ar9285_init_config *,ar9285_init_result *,wifi_trans
  * configuration without validating it again. */
 int ar9285_switch_channel(const ar9285_init_config *,unsigned channel,
     ar9285_init_result *,wifi_transport *);
+/* Trusted kernel platform provider: success attests exclusive ownership,
+ * a reserved 64 KiB BAR aperture and coherent identity DMA; populate policy,
+ * calibrated targets, callbacks and radio parameters. Keep inputs valid.
+ * The default weak implementation refuses activation. */
+int ar9285_platform_boot_config(ar9285_init_config *,ar9285_transport *,uint64_t);
+int ar9285_boot_activate(void);
+const wifi_transport *ar9285_boot_transport(void);
 #endif

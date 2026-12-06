@@ -4,7 +4,7 @@
  * References: ath9k PCI EEPROM transaction and AR9002 register definitions. */
 #include "ar9285.h"
 #include "ar9285_reset.h"
-#include "ar9285_transport.h"
+#include "ar9285_init.h"
 #include "pci.h"
 #include "mmio.h"
 #include "timer.h"
@@ -12,6 +12,7 @@
 static ar9285_info info;
 static const char *status="AR9285 PROBE NOT REQUESTED";
 static int good;
+static const pci_device_t *probed_device;
 const char *ar9285_status(void){return status;}
 const ar9285_info *ar9285_get_info(void){return good?&info:0;}
 /* Wake from network sleep only, never attempt a cold reset. Restore
@@ -89,7 +90,7 @@ int ar9285_probe(void){
         r[0x704c/4]=wake;
         if(!pci_restore(d,cmd)){status="AR9285 PCI RESTORE FAILED";break;}
         if(!valid)break;
-        good=1;status="AR9285 EEPROM VALIDATED - RADIO TX/RX NOT READY";break;
+        probed_device=d;good=1;status="AR9285 EEPROM VALIDATED - RADIO TX/RX NOT READY";break;
     }
     serial_print("WIFI: ");serial_print(status);serial_print("\r\n");return good;
 }
@@ -149,4 +150,86 @@ int ar9285_boot_prepare(void){
     status="AR9285 BOOT PCI/MMIO VALIDATED, DMA MEMORY RESERVED - RADIO OFF";
     serial_print("WIFI: ");serial_print(status);serial_print("\r\n");
     return 1;
+}
+
+/* Platform must explicitly attest a coherent identity DMA path and exclusive
+ * ownership of a firmware-reserved BAR aperture of at least 64 KiB.
+ * Never infer these conditions from the device ID or boot arguments. */
+static volatile uint32_t *activation_regs;
+static const pci_device_t *activation_device;
+static unsigned activation_fault;
+static uint32_t activation_read(void *ctx,unsigned reg){
+    (void)ctx;
+    if(!activation_regs||(reg&3)||reg>=0x10000)return UINT32_MAX;
+    return activation_regs[reg/4];
+}
+static void activation_write(void *ctx,unsigned reg,uint32_t value){
+    (void)ctx;
+    if(activation_regs&&!(reg&3)&&reg<0x10000)activation_regs[reg/4]=value;
+}
+static int activation_master(void *ctx,int enable){
+    (void)ctx;
+    if(!activation_device||pci_config_read32(activation_device,0)!=0x002b168cu)return 0;
+    uint16_t old=pci_read_command(activation_device);
+    if(old==UINT16_MAX||!(old&2u))return 0;
+    uint16_t next=enable?(old|4u):(old&~4u);
+    pci_write_command(activation_device,next);
+    return pci_read_command(activation_device)==next;
+}
+/* Optional trusted platform implementation; absence means no activation. */
+__attribute__((weak)) int ar9285_platform_boot_config(ar9285_init_config *c,
+    ar9285_transport *t,uint64_t bar){
+    (void)c;(void)t;(void)bar;return 0;
+}
+static wifi_transport boot_output;
+const wifi_transport *ar9285_boot_transport(void){
+    return boot_radio.active&&!activation_fault?&boot_output:0;
+}
+int ar9285_boot_activate(void){
+    if(activation_fault)return 0;
+    if(boot_radio.active)return 1;
+    if(!ar9285_boot_prepare()||!probed_device)return 0;
+    const pci_device_t *d=probed_device;
+    uint64_t bar=pci_mmio_bar0(d);
+    ar9285_init_config c={0};
+    c.transport=&boot_radio;
+    if(!bar||(bar&4095)||bar>UINT64_MAX-0x10000||
+       !ar9285_platform_boot_config(&c,&boot_radio,bar)||
+       c.transport!=&boot_radio||boot_radio.engine!=&boot_engine||
+       !c.policy||!c.legacy||!c.board_setup||!c.verify){
+        status="AR9285 BOOT WAITING FOR TRUSTED PLATFORM CONFIG";
+        goto report;
+    }
+    if(pci_config_read32(d,0)!=0x002b168cu||pci_mmio_bar0(d)!=bar)goto report;
+    uint16_t saved=pci_read_command(d);
+    if(saved==UINT16_MAX||(saved&4u))goto report;
+    activation_regs=mmio_map_boot_window(bar,0x10000);
+    if(!activation_regs)goto report;
+    activation_device=d;
+    pci_write_command(d,saved|2u);
+    if(pci_read_command(d)!=(uint16_t)(saved|2u))goto rollback;
+    uint32_t wake;
+    if(!wake_for_probe(activation_regs,&wake))goto rollback;
+    boot_engine.io=(ar9285_reset_io){0,activation_read,activation_write,reset_delay};
+    boot_engine.bus_master=activation_master;
+    c.eeprom=read_word;c.eeprom_ctx=(void *)activation_regs;
+    ar9285_init_result result;
+    if(ar9285_initialize(&c,&result,&boot_output)){
+        status="AR9285 BOOT RADIO INITIALIZED";
+        serial_print("WIFI: ");serial_print(status);serial_print("\r\n");
+        return 1;
+    }
+    if(boot_engine.state!=AR9285_DMA_OFF||!activation_master(0,0)){
+        activation_fault=1;
+        status="AR9285 BOOT DMA FAULT - MEMORY RETAINED";
+        goto report;
+    }
+    activation_regs[0x704c/4]=wake;
+rollback:
+    if(!pci_restore(d,saved))activation_fault=1;
+    activation_device=0;activation_regs=0;
+    status="AR9285 BOOT ACTIVATION FAILED";
+report:
+    serial_print("WIFI: ");serial_print(status);serial_print("\r\n");
+    return 0;
 }

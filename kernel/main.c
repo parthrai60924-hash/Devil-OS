@@ -30,7 +30,7 @@ extern void timer_init_mp(void);
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
-#include "ar9285.h"
+#include "ar9285_init.h"
 #include "cpu_power.h"
 #include "acpi_power.h"
 #include "thermal_decode.h"
@@ -686,7 +686,7 @@ void kernel_main(void)
     platform_acpi_init();
     if(boot_memory_ready&&!boot_option("ar9285-disable")){
         if(boot_option("ar9285-probe"))ar9285_probe();
-        else ar9285_boot_prepare();
+        else ar9285_boot_activate();
     }
     cpu_power_caps power=cpu_power_capabilities();
     int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test")||boot_option("power-mp-governor-test"));
