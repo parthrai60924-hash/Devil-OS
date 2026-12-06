@@ -18,4 +18,12 @@ int ar9285_program_pdadc(const ar9285_reset_io *,const ar9285_pdadc *);
 typedef struct {unsigned primary,secondary;int16_t target[20];unsigned delta;} ar9285_ht_power;
 int ar9285_program_ht_power(const ar9285_reset_io *,const ar9285_info *,
     const ar9285_power_policy *,const ar9285_ht_power *,int requested,int width_ceiling);
+/* Pure CTL-limited targets. cfg_ctl is the trusted regulatory CTL group
+ * (high nibble), not a raw EEPROM regdomain. HT40 requires a separately
+ * established width-specific conducted ceiling. No RF permission implied.
+ * On failure neither output is valid. */
+int ar9285_calculate_rate_power(const ar9285_tables *,const ar9285_ctl_table *,
+    const ar9285_info *,const ar9285_power_policy *,unsigned cfg_ctl,
+    unsigned primary,unsigned secondary,int requested,int width_ceiling,
+    ar9285_rate_power *,ar9285_ht_power *);
 #endif

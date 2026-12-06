@@ -178,3 +178,107 @@ int ar9285_generate_pdadc(const ar9285_tables *t,unsigned channel,ar9285_pdadc *
     for(unsigned k=0;k<128;k++)((volatile uint8_t *)out->pdadc)[k]=values[k];
     return 1;
 }
+
+/* Conservative CTL lookup: exact edge or flagged bounded interval only.
+ * Unlike unrestricted fallback, absent coverage fails closed. */
+static int ctl_cap(const ar9285_ctl_table *t,unsigned group,unsigned mode,
+                   unsigned bin,int *cap){
+    int found=0,limit=63;
+    if(!t||!t->count||t->count>AR9285_CTL_COUNT)return 0;
+    for(unsigned i=0;i<t->count;i++){
+        const ar9285_ctl_entry *e=&t->entry[i];
+        if(!e->index||e->index==255||!e->count||e->count>AR9285_CTL_EDGES)return 0;
+        for(unsigned j=0;j<e->count;j++){
+            const ar9285_ctl_edge *x=&e->edge[j];
+            if(x->fbin<112||x->fbin>184||x->power_half_dbm>63||x->flags>3||
+               (j&&x->fbin<=e->edge[j-1].fbin))return 0;
+        }
+        if((e->index&15)!=mode||(group!=0xe0&&(e->index&0xf0)!=group))continue;
+        int v=-1;
+        for(unsigned j=0;j<e->count;j++){
+            const ar9285_ctl_edge *x=&e->edge[j];
+            if(bin==x->fbin){v=x->power_half_dbm;break;}
+            if(j&&bin>x[-1].fbin&&bin<x->fbin&&x[-1].flags){
+                v=x[-1].power_half_dbm;break;
+            }
+        }
+        if(v<0)return 0;
+        if(v<limit)limit=v;
+        found=1;
+    }
+    if(!found)return 0;
+    if(limit<*cap)*cap=limit;
+    return 1;
+}
+static int rate_targets(const uint8_t *p,unsigned stride,unsigned n,unsigned bin,
+                        int cap,int16_t *out){
+    if(!bins(p,stride,n)||cap<0)return 0;
+    unsigned count=0;
+    while(count<3&&p[count*stride]!=255)count++;
+    unsigned r=0;
+    while(r+1<count&&p[r*stride]<bin)r++;
+    unsigned l=r;
+    if(r&&p[r*stride]>bin)l=r-1;
+    for(unsigned i=0;i<n;i++){
+        unsigned a=p[l*stride+1+i],b=p[r*stride+1+i];
+        int v=(int)a;
+        if(l!=r)v=(int)((a*(p[r*stride]-bin)+b*(bin-p[l*stride]))/
+                         (p[r*stride]-p[l*stride]));
+        out[i]=(int16_t)(v<cap?v:cap);
+    }
+    return 1;
+}
+int ar9285_calculate_rate_power(const ar9285_tables *t,const ar9285_ctl_table *ctl,
+    const ar9285_info *b,const ar9285_power_policy *p,unsigned group,
+    unsigned primary,unsigned secondary,int requested,int width_ceiling,
+    ar9285_rate_power *legacy,ar9285_ht_power *ht){
+    int cap;
+    if(!t||!legacy||!ht||!group||group>0xe0||(group&15)||
+       !ar9285_power_limit(b,p,primary,requested,&cap)||t->ht40_delta>15)return 0;
+    unsigned bin=107+5*primary;
+    int cckcap=cap,ofdmcap=cap,htcap=cap;
+    int16_t cck[4],ofdm[4],h20[8],h40[8],extc[4],exto[4];
+    if(!ctl_cap(ctl,group,1,bin,&cckcap)||!ctl_cap(ctl,group,2,bin,&ofdmcap)||
+       !ctl_cap(ctl,group,5,bin,&htcap)||
+       !rate_targets(&t->cck[0][0],5,4,bin,cckcap,cck)||
+       !rate_targets(&t->ofdm[0][0],5,4,bin,ofdmcap,ofdm)||
+       !rate_targets(&t->ht20[0][0],9,8,bin,htcap,h20))return 0;
+    if(secondary){
+        int other;
+        if(secondary>13||(secondary+4!=primary&&primary+4!=secondary)||
+           width_ceiling<0||width_ceiling>126||
+           !ar9285_power_limit(b,p,secondary,requested,&other))return 0;
+        if(other<cap)cap=other;
+        if(width_ceiling<cap)cap=width_ceiling;
+        unsigned ext=107+5*secondary,center=(bin+ext)/2;
+        int hc=cap,ec=cap,eo=cap;
+        if(!ctl_cap(ctl,group,7,center,&hc)||!ctl_cap(ctl,group,1,ext,&ec)||
+           !ctl_cap(ctl,group,2,ext,&eo)||
+           !rate_targets(&t->ht40[0][0],9,8,center,hc,h40)||
+           !rate_targets(&t->cck[0][0],5,4,ext,ec,extc)||
+           !rate_targets(&t->ofdm[0][0],5,4,ext,eo,exto))return 0;
+        /* Reserve the subsequent hardware HT40 calibration increment. */
+        for(unsigned i=0;i<8;i++){
+            if(h40[i]<(int)t->ht40_delta)return 0;
+            h40[i]-=(int16_t)t->ht40_delta;
+        }
+    }
+    legacy->channel=primary;
+    static const unsigned om[8]={0,0,0,0,0,1,2,3};
+    for(unsigned i=0;i<8;i++)legacy->rate_target[i]=ofdm[om[i]];
+    legacy->rate_target[8]=cck[0];legacy->rate_target[9]=ofdm[0];
+    legacy->rate_target[10]=cck[1];legacy->rate_target[11]=cck[1];
+    legacy->rate_target[12]=cck[2];legacy->rate_target[13]=cck[2];
+    legacy->rate_target[14]=cck[3];legacy->rate_target[15]=cck[3];
+    ht->primary=primary;ht->secondary=secondary;ht->delta=t->ht40_delta;
+    for(unsigned i=0;i<20;i++)ht->target[i]=0;
+    for(unsigned i=0;i<8;i++)ht->target[i]=h20[i];
+    if(secondary){
+        for(unsigned i=0;i<8;i++)ht->target[8+i]=h40[i];
+        int dup=h40[0]+(int)t->ht40_delta;
+        ht->target[16]=(int16_t)(dup<extc[0]?dup:extc[0]);
+        ht->target[17]=(int16_t)(dup<exto[0]?dup:exto[0]);
+        ht->target[18]=extc[0];ht->target[19]=exto[0];
+    }
+    return 1;
+}
