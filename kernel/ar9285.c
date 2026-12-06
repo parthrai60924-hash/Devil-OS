@@ -1,6 +1,6 @@
 /* Experimental AR9285 PCIe hardware identity diagnostic.
- * No register writes, DMA, reset, RF calibration, TX or RX.
- * Only inspect firmware-enabled, awake controllers with bus mastering off.
+ * Limited wake diagnostic only; no DMA enablement, reset, RF calibration, TX or RX.
+ * Only inspect firmware-enabled controllers with bus mastering off.
  * References: ath9k PCI EEPROM transaction and AR9002 register definitions. */
 #include "ar9285.h"
 #include "pci.h"
@@ -12,6 +12,23 @@ static const char *status="AR9285 PROBE NOT REQUESTED";
 static int good;
 const char *ar9285_status(void){return status;}
 const ar9285_info *ar9285_get_info(void){return good?&info:0;}
+/* Wake from network sleep only, never attempt a cold reset. Restore
+ * the force-wake register after the diagnostic. */
+static int wake_for_probe(volatile uint32_t *r,uint32_t *saved){
+    unsigned state=r[0x7044/4]&15;
+    *saved=r[0x704c/4];
+    if(*saved==UINT32_MAX)return 0;
+    if(state==2)return 1;
+    if(state!=4&&state!=8)return 0;
+    r[0x704c/4]=*saved|1u;
+    uint64_t start=timer_monotonic_ticks();
+    for(unsigned i=0;i<100000;i++){
+        if((r[0x7044/4]&15)==2)return 1;
+        if(timer_monotonic_ticks()-start>=10)break;
+        __asm__ volatile("pause");
+    }
+    r[0x704c/4]=*saved;return 0;
+}
 static int read_word(void *ctx,unsigned offset,uint16_t *out){
     volatile uint32_t *r=ctx;
     if(offset>=256||!out)return 0;
@@ -42,10 +59,13 @@ int ar9285_probe(void){
         volatile uint32_t *r=mmio_map_boot_window(bar,0x8000);
         if(!r)break;
         if(!ar9285_revision(r[0x4020/4],&info.revision))break;
-        if((r[0x7044/4]&15)!=2){status="AR9285 ASLEEP - NO WAKE ATTEMPT";break;}
+        uint32_t wake;
+        if(!wake_for_probe(r,&wake)){status="AR9285 WAKE OR FIRMWARE STATE UNSUPPORTED";break;}
         status="AR9285 EEPROM READ OR VALIDATION FAILED";
         /* Mapping is volatile; read_word explicitly restores qualifier. */
-        if(!ar9285_eeprom_read_info(read_word,(void *)r,&info))break;
+        int valid=ar9285_eeprom_read_info(read_word,(void *)r,&info);
+        r[0x704c/4]=wake;
+        if(!valid)break;
         good=1;status="AR9285 EEPROM VALIDATED - RADIO TX/RX NOT READY";break;
     }
     serial_print("WIFI: ");serial_print(status);serial_print("\r\n");return good;
