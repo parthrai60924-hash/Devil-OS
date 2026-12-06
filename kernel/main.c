@@ -163,6 +163,7 @@ void kernel_main(void)
     vga_init();
     boot_screen_progress(70);
     keyboard_init();
+    if(boot_option("battery-test")) gui_enable_native_battery();
     gui_init();
     shell_init();
     gui_load_preferences();
@@ -220,6 +221,7 @@ void kernel_main(void)
 
         if (seconds != last_reported_second) {
             last_reported_second = seconds;
+            if(seconds%30==0) gui_refresh_native_battery();
 
             gui_set_system_info(
                 cpu_get_brand(),

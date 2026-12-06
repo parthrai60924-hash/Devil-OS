@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include "gui.h"
+#include "battery.h"
 #include "boot_screen.h"
 #include "framebuffer.h"
 #include "scheduler.h"
@@ -749,6 +750,15 @@ static void draw_monitor(int x, int y, int w, int h)
 
 static unsigned host_battery_level;
 static char host_power_source;
+static int native_battery_enabled,native_battery_valid;
+static unsigned native_battery_level;
+void gui_enable_native_battery(void){native_battery_enabled=1;}
+void gui_refresh_native_battery(void){
+    if(!native_battery_enabled)return;
+    battery_info b;
+    native_battery_valid=battery_read(&b);
+    if(native_battery_valid)native_battery_level=b.percent;
+}
 
 static void battery_fw_select(uint16_t item)
 {
@@ -816,7 +826,8 @@ static void read_host_battery(void)
 
 void gui_init(void)
 {
-    read_host_battery();
+    if(native_battery_enabled)gui_refresh_native_battery();
+    else read_host_battery();
     gui_console_clear();
     gui_start_menu_open = 0;
 
@@ -909,20 +920,21 @@ static void draw_taskbar_battery(int sw, int sh)
     rectangle(x, y + 2, BATTERY_WIDTH, GUI_TASKBAR_HEIGHT - 4, PANEL);
     draw_outline(x + 7, y + 9, 18, 9, MUTED);
     rectangle(x + 25, y + 11, 2, 5, MUTED);
-    if (!host_power_source) {
+    unsigned level_value=native_battery_enabled?native_battery_level:host_battery_level;
+    if (native_battery_enabled?!native_battery_valid:!host_power_source) {
         draw_text(x + 33, y + 10, "NO DATA", MUTED, 1);
-        draw_text(x + 7, y + 25, "HOST BATTERY", MUTED, 1);
+        draw_text(x + 7, y + 25, native_battery_enabled?"SMART BATTERY":"HOST BATTERY", MUTED, 1);
         return;
     }
 
     char level[24];
-    number_to_text(host_battery_level, level);
-    unsigned digits = host_battery_level >= 100 ? 3 : host_battery_level >= 10 ? 2 : 1;
-    uint32_t color = host_battery_level <= 15 ? ORANGE : GREEN;
-    rectangle(x + 9, y + 11, 14 * host_battery_level / 100, 5, color);
+    number_to_text(level_value, level);
+    unsigned digits = level_value >= 100 ? 3 : level_value >= 10 ? 2 : 1;
+    uint32_t color = level_value <= 15 ? ORANGE : GREEN;
+    rectangle(x + 9, y + 11, 14 * level_value / 100, 5, color);
     draw_text(x + 33, y + 10, level, WHITE, 1);
     draw_text(x + 33 + digits * 6, y + 10, "%", WHITE, 1);
-    draw_text(x + 7, y + 25, host_power_source == 'A' ? "MAC AC AT BOOT" : "MAC BAT AT BOOT",
+    draw_text(x + 7, y + 25, native_battery_enabled ? "SMART BATTERY" : host_power_source == 'A' ? "MAC AC AT BOOT" : "MAC BAT AT BOOT",
               MUTED, 1);
 }
 
@@ -1007,6 +1019,7 @@ void gui_update_clock(void)
     gui_restore_mouse();
 
     draw_taskbar_clock(sw, sh);
+    if(native_battery_enabled&&sw>=640)draw_taskbar_battery(sw,sh);
 
     gui_draw_mouse();
     framebuffer_frame_end();

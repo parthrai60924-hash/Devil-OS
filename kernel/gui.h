@@ -28,5 +28,8 @@ int gui_app_manager_accepts_keyboard(void);
 void gui_app_manager_handle_key(char key);
 int gui_handle_key(char key);
 
+void gui_enable_native_battery(void);
+void gui_refresh_native_battery(void);
+
 #endif
 
