@@ -21,6 +21,7 @@
 
 static volatile uint64_t timer_ticks = 0;
 static volatile uint32_t *lapic_eoi;
+static unsigned lapic_eoi_x2;
 static volatile const uint64_t *hpet_counter;
 static uint64_t hpet_start;
 static uint64_t hpet_pit_ticks;
@@ -171,6 +172,12 @@ static void ioapic_write(volatile uint32_t *io, unsigned reg, uint32_t value)
     io[4] = value;
 }
 
+static uint32_t timer_lapic_read(volatile uint32_t *local,unsigned x2,unsigned reg){
+    return x2?(uint32_t)read_msr(0x800u+(reg>>4)):local[reg/4];
+}
+static void timer_lapic_write(volatile uint32_t *local,unsigned x2,unsigned reg,uint32_t value){
+    if(x2)write_msr(0x800u+(reg>>4),value);else local[reg/4]=value;
+}
 int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base,
                         uint32_t timer_gsi, unsigned flags)
 {
@@ -179,32 +186,35 @@ int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base
     const uint32_t mask = 1u << 16;
     unsigned polarity = flags & 3, trigger = (flags >> 2) & 3;
     uint64_t apic_base = read_msr(apic_msr);
+    unsigned x2=(apic_base&(1u<<10))!=0;
     if (!local_base || !io_base || (io_base & 4095) || (local_base & 4095) ||
-        (apic_base & 0xffffff000ULL) != local_base || (apic_base & (1u << 10)) ||
+        (apic_base & 0xffffff000ULL) != local_base || (x2&&!(apic_base&enable)) ||
         flags > 15 || polarity == 2 || trigger == 2 || timer_gsi < gsi_base){
         serial_print("TIMER: IOAPIC routing rejected invalid topology or APIC mode.\r\n");
         return 0;
     }
 
     volatile uint32_t *io = mmio_map_boot_window(io_base, 4096);
-    volatile uint32_t *local = mmio_map_boot_window(local_base, 4096);
-    if (!io || !local){serial_print("TIMER: IOAPIC MMIO mapping unavailable.\r\n");return 0;}
+    volatile uint32_t *local = x2?0:mmio_map_boot_window(local_base, 4096);
+    if (!io || (!x2&&!local)){serial_print("TIMER: IOAPIC MMIO mapping unavailable.\r\n");return 0;}
     unsigned pin = timer_gsi - gsi_base;
+    /* Legacy IOAPIC physical destinations are eight bits without interrupt remapping. */
+    if(x2&&timer_lapic_read(local,x2,0x20)>255u){serial_print("TIMER: x2APIC destination requires interrupt remapping.\r\n");return 0;}
     unsigned last = (ioapic_read(io, 1) >> 16) & 255;
     if (last > 119 || pin > last){serial_print("TIMER: IOAPIC IRQ pin unavailable.\r\n");return 0;}
 
     __asm__ volatile ("cli" ::: "memory");
     outb(PIC1_DATA, 0xff);
-    write_msr(apic_msr, apic_base | enable);
+    if(!x2)write_msr(apic_msr, apic_base | enable);
     if (!(read_msr(apic_msr) & enable)) {
         outb(PIC1_DATA, 0xfe);
         __asm__ volatile ("sti" ::: "memory");
         return 0;
     }
 
-    uint32_t saved_tpr = local[0x80 / 4];
-    uint32_t saved_svr = local[0xf0 / 4];
-    uint32_t saved_lint0 = local[0x350 / 4];
+    uint32_t saved_tpr=timer_lapic_read(local,x2,0x80);
+    uint32_t saved_svr=timer_lapic_read(local,x2,0xf0);
+    uint32_t saved_lint0=timer_lapic_read(local,x2,0x350);
     uint32_t saved_routes[120];
     unsigned reg = 0x10 + 2 * pin;
     uint32_t saved_destination = ioapic_read(io, reg + 1);
@@ -213,12 +223,12 @@ int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base
         saved_routes[i] = ioapic_read(io, entry);
         ioapic_write(io, entry, saved_routes[i] | mask);
     }
-    local[0x80 / 4] = 0;
-    local[0x350 / 4] = saved_lint0 | mask;
-    local[0xf0 / 4] = (saved_svr & ~0xffu) | 0x1ffu;
-    lapic_eoi = &local[0xb0 / 4];
-
-    ioapic_write(io, reg + 1, local[0x20 / 4] & 0xff000000u);
+    timer_lapic_write(local,x2,0x80,0);
+    timer_lapic_write(local,x2,0x350,saved_lint0|mask);
+    timer_lapic_write(local,x2,0xf0,(saved_svr&~0xffu)|0x1ffu);
+    lapic_eoi=x2?0:&local[0xb0/4];lapic_eoi_x2=x2;
+    uint32_t dest=timer_lapic_read(local,x2,0x20);
+    ioapic_write(io,reg+1,x2?dest<<24:dest&0xff000000u);
     uint32_t route = 32;
     if (polarity == 3)
         route |= 1u << 13;
@@ -237,11 +247,11 @@ int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base
 
     __asm__ volatile ("cli" ::: "memory");
     ioapic_write(io, reg, route | mask);
-    local[0xf0 / 4] = saved_svr;
-    local[0x350 / 4] = saved_lint0;
-    local[0x80 / 4] = saved_tpr;
-    write_msr(apic_msr, apic_base);
-    lapic_eoi = 0;
+    timer_lapic_write(local,x2,0xf0,saved_svr);
+    timer_lapic_write(local,x2,0x350,saved_lint0);
+    timer_lapic_write(local,x2,0x80,saved_tpr);
+    if(!x2)write_msr(apic_msr,apic_base);
+    lapic_eoi=0;lapic_eoi_x2=0;
     ioapic_write(io, reg + 1, saved_destination);
     for (unsigned i = 0; i <= last; i++)
         ioapic_write(io, 0x10 + 2 * i, saved_routes[i]);
@@ -253,14 +263,15 @@ int timer_enable_ioapic(uint32_t local_base, uint32_t io_base, uint32_t gsi_base
 
 int timer_uses_ioapic(void)
 {
-    return lapic_eoi != 0;
+    return lapic_eoi != 0 || lapic_eoi_x2;
 }
 
 uint64_t *timer_irq_handler(uint64_t *frame)
 {
     timer_ticks++;
 
-    if (lapic_eoi)
+    if(lapic_eoi_x2)write_msr(0x80b,0);
+    else if (lapic_eoi)
         *lapic_eoi = 0;
     else
         outb(PIC1_COMMAND, 0x20);
