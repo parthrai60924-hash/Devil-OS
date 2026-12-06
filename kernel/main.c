@@ -152,8 +152,11 @@ static volatile struct limine_mp_request power_mp={
     .id=LIMINE_MP_REQUEST_ID,.revision=0,.flags=1
 };
 enum {POWER_AP_MAX=64, POWER_IPI=0xf1};
-enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3};
+enum {POWER_SAMPLE=0, POWER_AUTO=1, POWER_TARGET=2, POWER_WORK=3, POWER_SAVE=4, POWER_RESTORE=5};
 static smp_work_queue power_work_queue;
+static acpi_cppc shared_cppc;
+static unsigned power_sleep_pending,shared_saved_valid;
+static uint32_t shared_saved_desired;
 static struct __attribute__((packed)){uint16_t limit;uint64_t base;} power_ap_idt;
 static struct __attribute__((packed)){
     uint16_t lo,cs;uint8_t ist,flags;uint16_t mid;uint32_t hi,reserved;
@@ -172,6 +175,8 @@ static struct {
     unsigned lapic,amd,cppc,counters,policy,ratio,ratio_valid;
     uint64_t previous_a,previous_r;
     unsigned previous_valid;
+    cpu_power_saved_policy saved;
+    unsigned saved_valid;
 } power_ap[POWER_AP_MAX];
 static unsigned power_ap_count;
 
@@ -248,7 +253,14 @@ static void power_ap_entry(struct limine_mp_info *cpu){
         }
         power_ap[i].previous_valid=power_ap[i].counters;
         unsigned cmd=power_ap[i].command;
-        power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
+        if(cmd==POWER_SAVE){
+            power_ap[i].saved_valid=cpu_power_policy_save(&power_ap[i].saved);
+            power_ap[i].policy=power_ap[i].saved_valid;
+        }else if(cmd==POWER_RESTORE){
+            power_ap[i].policy=!power_ap[i].saved_valid||cpu_power_policy_restore(&power_ap[i].saved);
+            if(power_ap[i].policy)power_ap[i].saved_valid=0;
+            power_ap[i].previous_valid=0;
+        }else power_ap[i].policy=cmd==POWER_AUTO?cpu_enable_amd_cppc_auto():
                            cmd==POWER_TARGET?cpu_amd_governor_update(power_ap[i].pressure):
                            cmd==POWER_WORK?smp_work_run(&power_work_queue,i,4):0;
         seen=seq;
@@ -308,6 +320,39 @@ static unsigned power_mp_request(unsigned cmd,unsigned pressure,unsigned *applie
         }
     }
     return good;
+}
+/* Calls are serialized by the BSP ACPI coordinator. An unavailable policy
+ * is not a successful save. Failed saves have not changed hardware. */
+static int power_all_save(void *ctx){
+    (void)ctx;
+    if(power_sleep_pending)return 0;
+    shared_saved_valid=0;
+    if(shared_cppc.ready){
+        acpi_cppc_info info;if(!acpi_cppc_read(&shared_cppc,&info))return 0;
+        shared_saved_desired=info.desired;
+        if(info.desired<info.min||info.desired>info.max)return 0;
+        shared_saved_valid=1;
+    }
+    if(power_ap_count){
+        unsigned applied;
+        unsigned replies=power_mp_request(POWER_SAVE,0,&applied);
+        if(replies!=power_ap_count||applied!=power_ap_count){shared_saved_valid=0;return 0;}
+    }
+    power_sleep_pending=1;return 1;
+}
+static int power_all_restore(void *ctx){
+    (void)ctx;
+    if(!power_sleep_pending)return 1;
+    if(shared_saved_valid){
+        if(!acpi_cppc_set_desired(&shared_cppc,shared_saved_desired))return 0;
+        shared_saved_valid=0;
+    }
+    if(power_ap_count){
+        unsigned applied;
+        unsigned replies=power_mp_request(POWER_RESTORE,0,&applied);
+        if(replies!=power_ap_count||applied!=power_ap_count)return 0;
+    }
+    power_sleep_pending=0;return 1;
 }
 static unsigned work_input[POWER_AP_MAX];
 static uint64_t power_work_test_fn(void *ctx,unsigned cpu){
@@ -460,7 +505,8 @@ void kernel_main(void)
     cpu_power_caps power=cpu_power_capabilities();
     int power_monitor=power.amd&&(boot_option("power-test")||boot_option("power-governor-test")||boot_option("power-mp-test")||boot_option("power-mp-governor-test"));
     int power_governor=power.amd&&(boot_option("power-governor-test")||boot_option("power-mp-governor-test"));
-    static acpi_cppc shared_cppc;
+    const acpi_cpu_policy_ops sleep_policy={0,power_all_save,power_all_restore};
+    (void)acpi_power_bind_cpu_policy(&sleep_policy);
     if(power.amd){
         serial_print("CPU: AMD power-management path.\r\n");
         if(power_monitor)report_amd_tctl();
@@ -632,7 +678,7 @@ void kernel_main(void)
 
         if (seconds != last_reported_second) {
             last_reported_second = seconds;
-            if(power_governor){
+            if(power_governor&&!power_sleep_pending){
                 if(ticks-last_input_tick<200)pressure=1000;
                 else pressure=pressure>250?pressure-250:0;
                 int updated;
@@ -657,7 +703,7 @@ void kernel_main(void)
                 }else prev_valid=0;
                 if(seconds%5==0){
                     report_amd_tctl();
-                    if(power_ap_count){
+                    if(power_ap_count&&!power_sleep_pending){
                         unsigned applied;
                         unsigned replies=power_mp_request(power_governor?POWER_TARGET:POWER_SAMPLE,pressure,&applied);
                         serial_print("CPU: AP periodic acknowledgments: ");print_number(replies);serial_print("/");print_number(power_ap_count);serial_print("\r\n");
