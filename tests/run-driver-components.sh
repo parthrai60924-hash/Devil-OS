@@ -63,3 +63,6 @@ echo "Native P-256 scalar multiplication, point addition, decompression and orde
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-sae-native-test.c kernel/wifi_sae_native.c kernel/wifi_sae_session.c kernel/wifi_sae_keys.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_sha256.c kernel/wifi_crypto.c -lcrypto -o "$tmp/sae-native-test"
 "$tmp/sae-native-test"
 echo "Native SAE legacy group-19 exchange against OpenSSL reference, wrong-password and entropy failure tests passed."
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/wifi-sae-h2e-test.c kernel/wifi_sae_h2e.c kernel/wifi_p256.c kernel/wifi_p256_validate.c kernel/wifi_sha256.c kernel/wifi_crypto.c -o "$tmp/sae-h2e-test"
+"$tmp/sae-h2e-test"
+echo "Native SAE H2E mapping and MAC binding component tests passed."

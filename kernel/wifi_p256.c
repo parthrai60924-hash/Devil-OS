@@ -122,3 +122,42 @@ int wifi_p256_from_x(const uint8_t *in,unsigned odd,uint8_t *out){
 end:
     if(!ok)wifi_secure_zero(out,64);wifi_secure_zero(&x,sizeof x);wifi_secure_zero(&y,sizeof y);wifi_secure_zero(&t,sizeof t);wifi_secure_zero(&u,sizeof u);return ok;
 }
+
+/* SAE group 19 simplified SWU, Z=-10. Independent native arithmetic.
+ * This is a mapping primitive, not RFC 9380 expand_message_xmd. */
+static const num zmap={{0xfffffff5u,0xffffffffu,0xffffffffu,0x00000000u,0x00000000u,0x00000000u,0x00000001u,0xffffffffu}};
+static const num minus_b_a={{0x629b756eu,0x6944bebfu,0x441be5a7u,0xcc5f023bu,0x7cdd823eu,0x3bf93f1cu,0xe368dbf8u,0x73976747u}};
+static const num exceptional={{0x2375f224u,0xbdba1313u,0x20693090u,0x146fe6a0u,0xd94959d3u,0x6c65b982u,0x96bdaf99u,0xa528bd86u}};
+static const num order_minus_one={{0xfc632550u,0xf3b9cac2u,0xa7179e84u,0xbce6faadu,0xffffffffu,0xffffffffu,0x00000000u,0xffffffffu}};
+static void reduce_bytes(num *r,const uint8_t *in,unsigned n,const num *m){
+    num t;copy(r,&zero);
+    for(unsigned i=0;i<n;i++)for(unsigned j=8;j>0;j--){
+        addm(r,r,r,m);addm(&t,r,&one,m);selectn(r,r,&t,(in[i]>>(j-1))&1);
+    }
+    wifi_secure_zero(&t,sizeof t);
+}
+int wifi_p256_h2e_scalar(const uint8_t in[32],uint8_t out[32]){
+    if(!in||!out)return 0;
+    num t;reduce_bytes(&t,in,32,&order_minus_one);(void)rawadd(&t,&t,&one);
+    encode(out,&t);wifi_secure_zero(&t,sizeof t);return 1;
+}
+int wifi_p256_sswu(const uint8_t in[48],uint8_t out[64]){
+    if(!in||!out)return 0;
+    struct {num u,v,d,i,x1,x2,g1,g2,y1,y2,t,x,y;} s;
+    reduce_bytes(&s.u,in,48,&p);
+    sq(&s.v,&s.u);mul(&s.v,&s.v,&zmap);
+    sq(&s.d,&s.v);add(&s.d,&s.d,&s.v);
+    power(&s.i,&s.d,&inv_exp);add(&s.i,&s.i,&one);mul(&s.x1,&s.i,&minus_b_a);
+    selectn(&s.x1,&s.x1,&exceptional,iszero(&s.d));
+    mul(&s.x2,&s.v,&s.x1);
+    rhs(&s.g1,&s.x1);rhs(&s.g2,&s.x2);
+    power(&s.y1,&s.g1,&sqrt_exp);power(&s.y2,&s.g2,&sqrt_exp);
+    sq(&s.t,&s.y1);unsigned first=equal(&s.t,&s.g1);
+    sq(&s.t,&s.y2);unsigned second=equal(&s.t,&s.g2);
+    selectn(&s.x,&s.x2,&s.x1,first);selectn(&s.y,&s.y2,&s.y1,first);
+    sub(&s.t,&zero,&s.y);selectn(&s.y,&s.y,&s.t,(s.y.v[0]^s.u.v[0])&1);
+    encode(out,&s.x);encode(out+32,&s.y);
+    unsigned ok=first|second;uint8_t mask=(uint8_t)(0u-ok);
+    for(unsigned j=0;j<64;j++)out[j]&=mask;
+    wifi_secure_zero(&s,sizeof s);return (int)ok;
+}
