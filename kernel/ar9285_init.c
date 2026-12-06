@@ -16,8 +16,8 @@ static int program_station_mac(const ar9285_reset_io *io,const ar9285_info *b){
 }
 /* Selected AR9285 1.2 2 GHz HT20 digital PHY register data.
  * Source: Linux ath9k ar9002_initvals.h, Atheros Communications Inc.
- * Excludes analog, MAC, bus-control and activation registers; platform
- * setup still owns those and non-original gain variants. */
+ * Digital tables exclude analog, MAC, bus-control and activation registers;
+ * analog and gain defaults are applied separately under RF bus ownership. */
 static const uint32_t phy_ini_0[][2]={
     {0x9804,0x300u},
     {0x9820,0x2020200u},
@@ -610,6 +610,41 @@ static int rf_bus_release(const ar9285_reset_io *io){
     return io->read(io->ctx,0x997c)==0;
 }
 
+/* Common analog defaults from ath9k ar9285Common_9285_1_2.
+ * Preserve the silicon identification bits in SYNTH9. */
+static const uint32_t analog_ini[][2]={
+    {0x7800,0x140000u},
+    {0x7804,0xe4548d8u},
+    {0x7808,0x54214514u},
+    {0x780c,0x2025830u},
+    {0x7810,0x71c0d388u},
+    {0x781c,0x0u},
+    {0x7824,0xd86fffu},
+    {0x782c,0x6e36d97bu},
+    {0x7834,0x71400087u},
+    {0x7844,0xc0db6u},
+    {0x7848,0x6db6246fu},
+    {0x784c,0x6d9b66dbu},
+    {0x7850,0x6d8c6dbau},
+    {0x7854,0x40000u},
+    {0x7858,0xdb003012u},
+    {0x785c,0x4924914u},
+    {0x7860,0x21084210u},
+    {0x7864,0xf7d7ffdeu},
+    {0x7868,0xc2034080u},
+    {0x7870,0x10142c00u},
+};
+static int program_analog_defaults(const ar9285_reset_io *io,uint32_t chip){
+    for(unsigned i=0;i<sizeof(analog_ini)/sizeof(analog_ini[0]);i++){
+        unsigned reg=analog_ini[i][0];uint32_t value=analog_ini[i][1];
+        if(reg==0x7868)value=(value&~7u)|(chip&7u);
+        io->write(io->ctx,reg,value);
+        if(!io->delay(io->ctx,100))return 0;
+        if(io->read(io->ctx,reg)==UINT32_MAX)return 0;
+    }
+    return 1;
+}
+
 /* Select the physical gain variant, not a user-selected power boost.
  * Called under RF bus ownership after the platform baseline is set. */
 static int program_tx_gain(const ar9285_reset_io *io,unsigned high_power,unsigned xe){
@@ -720,7 +755,7 @@ static int program_board_baseband(const ar9285_init_config *c,const ar9285_info 
     if(!rf_bus_acquire(io))return 0;
     uint32_t chip=io->read(io->ctx,0x7868);
     int ok=chip!=UINT32_MAX&&program_tx_gain(io,c->high_power,(chip&7u)==1u)&&
-        program_rf(io,m,c->transport->channel);
+        program_analog_defaults(io,chip)&&program_rf(io,m,c->transport->channel);
     int released=rf_bus_release(io);
     return ok&&released;
 }
