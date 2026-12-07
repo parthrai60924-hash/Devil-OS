@@ -74,4 +74,15 @@ int intel_gen6_ring_fence(intel_gen6_ring *,volatile uint32_t *page,
  * This is a transport for native rendering, not a shader compiler. */
 int intel_gen6_render_execute(intel_gen6_ring *,const uint32_t *,unsigned,
  volatile uint32_t *,uint32_t,int,int,unsigned);
+
+/* Minimal Gen6 3D pipeline selection and state-base configuration.
+ * All bases refer to owner-validated pinned GGTT allocations. Bounds
+ * are exclusive page-aligned addresses within those allocations.
+ * Caller has already established a valid context and performed the
+ * required pipeline-switch flush. Shader/stage state is not generated. */
+typedef struct {
+ uint32_t general,surface,dynamic,indirect,instruction;
+ uint32_t general_end,dynamic_end,indirect_end,instruction_end;
+} intel_gen6_pipeline_bases;
+int intel_gen6_pipeline_encode(const intel_gen6_pipeline_bases *,uint32_t *,unsigned);
 #endif
