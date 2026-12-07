@@ -1,5 +1,6 @@
 #include "gpu_inventory.h"
 #include "serial.h"
+#include "intel_mmio.h"
 
 /* Read-only AMD resource discovery. Never size BARs by writing all ones,
  * enable bus mastering, or touch GPU registers before ASIC-specific binding. */
@@ -74,6 +75,9 @@ void gpu_inventory_report(void){
             const intel_gpu_profile *p=intel_gpu_profile_lookup(d);
             if(p){serial_print("Intel profile: ");serial_print(p->platform);serial_print(" / ");serial_print(p->architecture);serial_print("\r\n");}
             else serial_print("Intel profile: unknown device; unbound\r\n");
+            intel_mmio_window w;
+            if(intel_mmio_init(d,&w)){serial_print("Intel MMIO first page mapped: ");print_hex64(w.physical);serial_print(" (no register access)\r\n");}
+            else serial_print("Intel MMIO: unavailable or unsupported; skipped\r\n");
         }
         if(v==GPU_AMD){amd_resources(d);amd_preinit(d);}
         if(v==GPU_NVIDIA)nvidia_preflight_report(d);

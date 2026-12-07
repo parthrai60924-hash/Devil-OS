@@ -207,3 +207,6 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/ar9285-profile-test.c kernel/ar9285_platform.c kernel/ar9285_regulatory.c -o "$tmp/ar9285-profile-test"
 "$tmp/ar9285-profile-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-mmio-test.c kernel/intel_mmio.c kernel/gpu_inventory.c -o "$tmp/intel-mmio-test"
+"$tmp/intel-mmio-test"

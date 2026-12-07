@@ -44,6 +44,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/soft3d.o \
           build/kernel/gfx_api.o \
           build/kernel/gpu_inventory.o \
+          build/kernel/intel_mmio.o \
           build/kernel/gpu_inventory_report.o \
           build/kernel/amd_navi10.o \
           build/kernel/nvidia_preflight.o \

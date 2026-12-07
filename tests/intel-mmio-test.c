@@ -1,0 +1,23 @@
+#include <assert.h>
+#include "intel_mmio.h"
+static uint32_t id=0x19128086,cmd=2,low=0xf0000004,high=1;
+static unsigned calls;
+static int fail;
+uint32_t pci_config_read32(const pci_device_t *d,unsigned off){
+    (void)d;switch(off){case 0:return id;case 4:return cmd;case 0x10:return low;case 0x14:return high;default:return UINT32_MAX;}
+}
+volatile void *mmio_map_boot_window(uint64_t p,unsigned n){
+    assert(p==0x1f0000000ull&&n==4096);calls++;return fail?0:(volatile void *)0x1000;
+}
+int main(void){
+    pci_device_t d={0};d.vendor_id=0x8086;d.device_id=0x1912;d.class_code=3;
+    intel_mmio_window w;
+    assert(intel_mmio_init(&d,&w)&&w.physical==0x1f0000000ull&&w.base&&w.length==4096);
+    cmd=0;assert(!intel_mmio_init(&d,&w)&&!w.base);cmd=2;
+    low=1;assert(!intel_mmio_init(&d,&w));low=0xf0000004;
+    d.device_id=0x56b3;assert(!intel_mmio_init(&d,&w));d.device_id=0x1912;
+    id=UINT32_MAX;assert(!intel_mmio_init(&d,&w));id=0x19128086;
+    assert(!intel_mmio_init(0,&w)&&!intel_mmio_init(&d,0)&&calls==1);
+    fail=1;assert(!intel_mmio_init(&d,&w)&&!w.base&&calls==2);
+    return 0;
+}
