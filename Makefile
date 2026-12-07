@@ -41,6 +41,8 @@ OBJECTS = build/kernel/main.o \
           build/kernel/vga.o \
           build/kernel/virtio_gpu.o \
           build/kernel/gpu3d_protocol.o \
+          build/kernel/gpu_mm.o \
+          build/kernel/gpu_native.o \
           build/kernel/soft3d.o \
           build/kernel/gfx_api.o \
           build/kernel/gpu_inventory.o \

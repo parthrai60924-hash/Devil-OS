@@ -210,3 +210,9 @@ clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-mmio-test.c kernel/intel_mmio.c kernel/gpu_inventory.c -o "$tmp/intel-mmio-test"
 "$tmp/intel-mmio-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu-mm-test.c kernel/gpu_mm.c -o "$tmp/gpu-mm-test"
+"$tmp/gpu-mm-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu-native-test.c kernel/gpu_native.c kernel/gpu_mm.c -o "$tmp/gpu-native-test"
+"$tmp/gpu-native-test"
