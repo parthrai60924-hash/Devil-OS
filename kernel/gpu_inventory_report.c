@@ -71,6 +71,7 @@ void gpu_inventory_report(void){
         serial_print("GPU inventory: ");serial_print(gpu_vendor_name(v));serial_print(" ");serial_print(line);
         serial_print(" (identity only; no hardware acceleration claim)\r\n");found++;
         if(v==GPU_AMD){amd_resources(d);amd_preinit(d);}
+        if(v==GPU_NVIDIA)nvidia_preflight_report(d);
     }
     if(!found)serial_print("GPU inventory: no PCI display controller found.\r\n");
 }

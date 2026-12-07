@@ -45,6 +45,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/gfx_api.o \
           build/kernel/gpu_inventory.o \
           build/kernel/gpu_inventory_report.o \
+          build/kernel/nvidia_preflight.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \
