@@ -1,9 +1,9 @@
 #include "intel_gen6_memory.h"
 /* Sandy Bridge GGTT: valid bit 0; physical bits 35:32 in bits 7:4.
- * Uncached GPU access (cache-control field zero). */
+ * Uncached GPU access (cache-control bit 1). */
 int intel_gen6_pte(uint64_t physical,uint32_t *out){
  if(!out||(physical&4095u)||physical>=((uint64_t)1<<36))return 0;
- *out=(uint32_t)(physical&0xfffff000u)|(uint32_t)((physical>>28)&0xf0u)|1u;
+ *out=(uint32_t)(physical&0xfffff000u)|(uint32_t)((physical>>28)&0xf0u)|3u;
  return 1;
 }
 static int range(intel_gen6_ggtt *g,unsigned first,unsigned pages){

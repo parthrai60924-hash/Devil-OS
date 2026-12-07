@@ -222,3 +222,6 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-gen6-memory-test.c kernel/intel_gen6_memory.c -o "$tmp/intel-gen6-memory-test"
 "$tmp/intel-gen6-memory-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-gen6-device-test.c kernel/intel_gen6_device.c kernel/intel_gen6_memory.c -o "$tmp/intel-gen6-device-test"
+"$tmp/intel-gen6-device-test"
