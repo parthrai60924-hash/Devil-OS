@@ -57,4 +57,12 @@ int intel_gen6_ring_init(intel_gen6_ring *,int exclusive_idle_owner,
  * modify ring control or escape the owner's trusted address space. */
 int intel_gen6_ring_submit(intel_gen6_ring *,const uint32_t *,unsigned,
  int exclusive_owner,int forcewake_held,unsigned poll_limit);
+
+/* Synchronous trusted RCS fence. Dedicated coherent pinned GGTT page
+ * (not the ring or any job resource), first qword for completion and
+ * second qword for workaround scratch. No concurrent submitters.
+ * Return 1 only on GPU writeback; 0 if fence not queued; -1 on uncertain
+ * completion, requiring recovery before releasing any pinned resources. */
+int intel_gen6_ring_fence(intel_gen6_ring *,volatile uint32_t *page,
+ uint32_t ggtt_address,int exclusive_owner,int forcewake_held,unsigned poll_limit);
 #endif
