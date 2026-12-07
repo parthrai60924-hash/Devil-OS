@@ -54,7 +54,7 @@ static void rig_start(rig *r){
     uint8_t beacon[80]={0};
     beacon[0]=0x80;memcpy(beacon+16,ap,6);beacon[34]=16;beacon[36]=0;beacon[37]=4;memcpy(beacon+38,ssid,4);
     beacon[42]=3;beacon[43]=1;beacon[44]=1;memcpy(beacon+45,rsn,28);beacon[73]=244;beacon[74]=1;beacon[75]=0x20;
-    wifi_transport t={&r->s,s_tx,s_rx,0};
+    wifi_transport t={&r->s,s_tx,s_rx,0,0};
     assert(wifi_mgr_start(&r->m,&t,sta,beacon,76,1,pw,sizeof pw-1,0));
     assert(wifi_mgr_state(&r->m)==WIFI_MGR_AUTH);
     assert(wifi_sae_auth_start(&r->peer,1,ssid,4,pw,sizeof pw-1,ap,sta));
@@ -107,7 +107,7 @@ int main(void){
 
     /* Bad arguments and a beacon that does not describe a WPA3 network. */
     {
-        wifi_mgr m;wifi_transport t={&R.s,s_tx,s_rx,0};uint8_t junk[40]={0};
+        wifi_mgr m;wifi_transport t={&R.s,s_tx,s_rx,0,0};uint8_t junk[40]={0};
         assert(!wifi_mgr_start(&m,&t,sta,junk,sizeof junk,1,pw,sizeof pw-1,0));
         assert(wifi_mgr_state(&m)==WIFI_MGR_FAILED&&wifi_mgr_reason(&m)==WIFI_MGR_ERR_START);
         assert(!wifi_mgr_start(&m,0,sta,junk,sizeof junk,1,pw,sizeof pw-1,0)&&wifi_mgr_reason(&m)==WIFI_MGR_ERR_BAD_ARGS);
