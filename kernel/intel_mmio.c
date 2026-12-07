@@ -33,9 +33,12 @@ int intel_mmio_init(const pci_device_t *d,intel_mmio_window *w){
         if(high==UINT32_MAX)return 0;
         base|=(uint64_t)high<<32;
     }
-    if(!base||(base&(INTEL_MMIO_PAGE-1u)))return 0;
-    volatile void *mapped=mmio_map_boot_window(base,INTEL_MMIO_PAGE);
+    /* Gen6-Gen9 register aperture is 2 MiB, distinct from the GTT.
+     * See Linux i915 intel_uncore_setup_mmio for the register extent.
+     * Require natural alignment; do not probe or reprogram live BARs. */
+    if(!base||(base&(INTEL_MMIO_REG_BYTES-1u)))return 0;
+    volatile void *mapped=mmio_map_boot_window(base,INTEL_MMIO_REG_BYTES);
     if(!mapped)return 0;
-    w->physical=base;w->base=mapped;w->length=INTEL_MMIO_PAGE;
+    w->physical=base;w->base=mapped;w->length=INTEL_MMIO_REG_BYTES;
     return 1;
 }

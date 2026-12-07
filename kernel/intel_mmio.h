@@ -2,8 +2,8 @@
 #define DEVIL_INTEL_MMIO_H
 #include "pci.h"
 typedef struct { uint64_t physical; volatile void *base; unsigned length; } intel_mmio_window;
-enum { INTEL_MMIO_PAGE=4096 };
-/* Boot only. Map a conservative first page of BAR0 on explicitly allowed
- * devices; no register access, bus mastering or power-domain activation. */
+enum { INTEL_MMIO_PAGE=4096, INTEL_MMIO_REG_BYTES=2*1024*1024 };
+/* Boot only. Map the 2 MiB register portion of BAR0 on explicitly allowed
+ * Gen6-Gen9 devices; excludes the separate GTT range; no register access, bus mastering or power-domain activation. */
 int intel_mmio_init(const pci_device_t *, intel_mmio_window *);
 #endif

@@ -76,7 +76,7 @@ void gpu_inventory_report(void){
             if(p){serial_print("Intel profile: ");serial_print(p->platform);serial_print(" / ");serial_print(p->architecture);serial_print("\r\n");}
             else serial_print("Intel profile: unknown device; unbound\r\n");
             intel_mmio_window w;
-            if(intel_mmio_init(d,&w)){serial_print("Intel MMIO first page mapped: ");print_hex64(w.physical);serial_print(" (no register access)\r\n");}
+            if(intel_mmio_init(d,&w)){serial_print("Intel MMIO register aperture mapped (2 MiB): ");print_hex64(w.physical);serial_print(" (no register access)\r\n");}
             else serial_print("Intel MMIO: unavailable or unsupported; skipped\r\n");
         }
         if(v==GPU_AMD){amd_resources(d);amd_preinit(d);}
