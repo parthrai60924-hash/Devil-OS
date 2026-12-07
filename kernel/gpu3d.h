@@ -36,4 +36,10 @@ int gpu3d_shader_constants(uint32_t ctx,uint32_t stage,uint32_t slot,const uint3
 /* Fixed 16x16 non-indexed triangle pipeline. */
 int gpu3d_triangle_state(uint32_t ctx,uint32_t base,uint32_t vertex);
 int gpu3d_draw_triangle(uint32_t ctx);
+
+/* BGRA8, level zero, tightly packed, maximum 4096 bytes. Caller owns
+ * DMA backing, context attachment and serialization. Capacity is actual
+ * attached backing size; dimensions must match the created resource. */
+int gpu3d_texture_create(uint32_t id,uint32_t width,uint32_t height);
+int gpu3d_texture_upload(uint32_t ctx,uint32_t id,uint32_t width,uint32_t height,uint32_t capacity);
 #endif
