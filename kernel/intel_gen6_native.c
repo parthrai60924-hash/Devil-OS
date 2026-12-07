@@ -126,3 +126,35 @@ int intel_gen6_ring_submit(intel_gen6_ring *r,const uint32_t *words,unsigned n,
  }
  return 0;
 }
+
+/* Gen6 PIPE_CONTROL: scoreboard stall and scratch post-sync workaround
+ * precede the cache-flushing completion write. Dedicated coherent page
+ * must be exclusively reserved by the owner for this fence. */
+int intel_gen6_ring_fence(intel_gen6_ring *r,volatile uint32_t *page,
+ uint32_t address,int owner,int awake,unsigned limit){
+ if(!r||!r->started||!owner||!awake||!limit||!page||
+ ((uintptr_t)page&4095)||!address||(address&4095)||
+ address==r->ggtt_address||page==r->cpu)return 0;
+ enum { PC=0x7a000003u, STALL=1u<<20, SCOREBOARD=1u<<1,
+ QWRITE=1u<<14, RT_FLUSH=1u<<12, DEPTH_FLUSH=1u, GGTT=4u };
+ const uint32_t marker=0x6f31a29bu;
+ uint32_t scratch=(address+8u)|GGTT;
+ uint32_t commands[18]={
+ PC,STALL|SCOREBOARD,scratch,0,0,0,
+ PC,QWRITE,scratch,0,0,0,
+ PC,STALL|RT_FLUSH|DEPTH_FLUSH|QWRITE,address|GGTT,marker,0,0
+ };
+ page[0]=0;page[1]=0;
+ __sync_synchronize();
+ int rc=intel_gen6_ring_submit(r,commands,18,owner,awake,limit);
+ if(rc!=1)return rc;
+ for(unsigned i=0;i<limit;i++){
+  if(page[0]==marker){
+   __sync_synchronize();
+   return 1;
+  }
+ }
+ /* A timeout is not proof of cancellation. Retain all mappings. */
+ r->started=0;
+ return -1;
+}
