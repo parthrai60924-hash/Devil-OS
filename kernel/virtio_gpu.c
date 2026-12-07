@@ -20,6 +20,8 @@ static uint64_t dma,pixels_phys;
 static unsigned width,height;
 static unsigned short last;
 static uint32_t fence_id;
+static unsigned response_bytes, virgl_capset, virgl_version;
+static int virgl_caps_ready;
 static int transport_ready,live,failed,shown,virgl,virgl_ready,virgl_pixels;
 static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes);
 static const pci_device_t *dev;
@@ -87,6 +89,7 @@ static void prepare(unsigned type){
     req[0]=type;req[1]=1;req[2]=++fence_id;
 }
 static int send(unsigned bytes,unsigned response){
+    response_bytes=0;
     if(failed||bytes<24||bytes>4096)return 0;
     desc[0]=(descriptor){dma+4096,bytes,1,1};
     desc[1]=(descriptor){dma+8192,4096,2,0};
@@ -97,7 +100,7 @@ static int send(unsigned bytes,unsigned response){
         if(*used_idx!=(uint16_t)last){
             fence();unsigned id=used[2*(last%8)],len=used[2*(last%8)+1];last++;
             if(id==0&&len>=24&&len<=4096&&(rsp[1]&1)&&rsp[2]==req[2]&&rsp[3]==req[3]){
-                if(rsp[0]==response)return 1;
+                if(rsp[0]==response){response_bytes=len;return 1;}
                 /* A valid fenced protocol error is not a transport failure. */
                 if(rsp[0]>=0x1200&&rsp[0]<=0x1205){
                     serial_print("GPU: fenced protocol error command=");gpu_hex(req[0]);
@@ -177,6 +180,25 @@ static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes){
 }
 /* Offscreen render test. DMA page is retained if cleanup is uncertain.
  * The host must write two different exact colors, not just return OK. */
+/* Query advertised capsets before submitting VirGL commands. A fixed
+ * response page bounds the maximum capability payload we can consume. */
+static int gpu3d_discover_caps(void){
+    virgl_caps_ready=0;virgl_capset=0;virgl_version=0;
+    for(unsigned index=0;index<64;index++){
+        prepare(0x108);req[6]=index;
+        if(!send(32,0x1102)||response_bytes<40)return 0;
+        unsigned id=rsp[6],version=rsp[7],size=rsp[8];
+        if(!id)break;
+        /* Legacy VirGL contexts use capset 1, not Venus or other protocols. */
+        if(id!=1||!version||!size||size>4096-24)continue;
+        prepare(0x109);req[6]=id;req[7]=version;
+        if(!send(32,0x1103)||response_bytes<24+size)return 0;
+        virgl_capset=id;virgl_version=version;virgl_caps_ready=1;
+        gpu_error("VirGL capability payload received");
+        return 1;
+    }
+    return 0;
+}
 static int gpu3d_pixel_test(void){
     const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
     uint64_t phys=pmm_alloc_page();if(!phys)return 0;
@@ -211,6 +233,9 @@ end:
 int gpu3d_init(void){
     if(virgl_ready)return 1;
     if(!init_transport()||!virgl||failed)return 0;
+    /* Preserve the previously working legacy clear path if discovery fails. */
+    if(!gpu3d_discover_caps())gpu_error("VirGL capability discovery unavailable");
+    if(failed)return 0;
     gpu3d_protocol_bind(gpu3d_exchange_shared);
     if(!gpu3d_pixel_test()){
         gpu3d_protocol_bind(0);return 0;
@@ -219,6 +244,6 @@ int gpu3d_init(void){
 }
 const char *gpu3d_status(void){
     if(failed)return "GPU transport failed";
-    if(virgl_ready&&virgl_pixels)return "VirGL clear/readback verified; shaders unverified";
+    if(virgl_ready&&virgl_pixels)return virgl_caps_ready&&virgl_capset&&virgl_version?"VirGL caps received; clear/readback verified; shaders unverified":"VirGL clear/readback verified; caps or shaders unverified";
     return virgl?"VirGL offered; context unverified":"VirGL unavailable";
 }
