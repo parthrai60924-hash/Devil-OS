@@ -200,3 +200,17 @@ int gpu3d_sampler_destroy(uint32_t ctx,uint32_t view,uint32_t sampler){
     const uint32_t words[]={0x10603,view,0x10703,sampler};
     return gpu3d_submit(ctx,words,4);
 }
+
+/* General legacy VirGL draw helpers. Caller owns bound state, resource
+ * bounds and synchronization. Viewport values are IEEE-754 binary32 words. */
+int gpu3d_viewport_set(uint32_t ctx,const uint32_t scale[3],const uint32_t translate[3]){
+    if(!ctx||!scale||!translate)return 0;
+    uint32_t words[]={0x70004,0,scale[0],scale[1],scale[2],
+        translate[0],translate[1],translate[2]};
+    return gpu3d_submit(ctx,words,8);
+}
+int gpu3d_draw_arrays(uint32_t ctx,uint32_t mode,uint32_t first,uint32_t count){
+    if(!ctx||mode>6||!count||first>UINT32_MAX-(count-1))return 0;
+    uint32_t words[13]={0xc0008,first,count,mode,0,1,0,0,0,0,0,UINT32_MAX,0};
+    return gpu3d_submit(ctx,words,13);
+}
