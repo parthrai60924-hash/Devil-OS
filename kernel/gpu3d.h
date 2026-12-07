@@ -42,4 +42,11 @@ int gpu3d_draw_triangle(uint32_t ctx);
  * attached backing size; dimensions must match the created resource. */
 int gpu3d_texture_create(uint32_t id,uint32_t width,uint32_t height);
 int gpu3d_texture_upload(uint32_t ctx,uint32_t id,uint32_t width,uint32_t height,uint32_t capacity);
+
+/* Single fragment sampler at slot zero. Bind zero/zero before destroying.
+ * The texture must remain attached and alive while its view exists. */
+int gpu3d_sampler_view_create(uint32_t ctx,uint32_t view,uint32_t texture);
+int gpu3d_sampler_create(uint32_t ctx,uint32_t sampler,int linear);
+int gpu3d_sampler_bind(uint32_t ctx,uint32_t view,uint32_t sampler);
+int gpu3d_sampler_destroy(uint32_t ctx,uint32_t view,uint32_t sampler);
 #endif
