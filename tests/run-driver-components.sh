@@ -225,3 +225,28 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-gen6-device-test.c kernel/intel_gen6_device.c kernel/intel_gen6_memory.c -o "$tmp/intel-gen6-device-test"
 "$tmp/intel-gen6-device-test"
+
+# Additional graphics regression tests
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gl-compat-test.c kernel/gl_compat.c kernel/soft3d.c -o "$tmp/gl-compat-test"
+"$tmp/gl-compat-test"
+echo "gl-compat GPU component test passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-test.c kernel/amd_navi10.c -o "$tmp/amd-navi10-test"
+"$tmp/amd-navi10-test"
+echo "amd-navi10 GPU component test passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-display-test.c kernel/amd_navi10_display.c -o "$tmp/amd-navi10-display-test"
+"$tmp/amd-navi10-display-test"
+echo "amd-navi10-display GPU component test passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu-quiesce-test.c kernel/gpu_quiesce.c -o "$tmp/gpu-quiesce-test"
+"$tmp/gpu-quiesce-test"
+echo "gpu-quiesce GPU component test passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/pci-bar-size-test.c  -o "$tmp/pci-bar-size-test"
+"$tmp/pci-bar-size-test"
+echo "pci-bar-size GPU component test passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-bar-handoff-test.c  -o "$tmp/amd-bar-handoff-test"
+"$tmp/amd-bar-handoff-test"
+echo "amd-bar-handoff GPU component test passed."
