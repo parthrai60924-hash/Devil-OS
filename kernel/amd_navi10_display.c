@@ -53,3 +53,31 @@ int amd_navi10_display_resume(void *context){
  if(!wait_bits(o,CURRENT,(d->saved_otg&MASTER)?CURRENT:0))return 0;
  d->saved=0;return 1;
 }
+
+int amd_navi10_group_resume(void *context){
+ amd_navi10_display_group *g=context;
+ if(!g||(g->pending&~63u))return 0;
+ for(unsigned i=6;i>0;i--){
+  unsigned bit=1u<<(i-1);
+  if((g->pending&bit)&&amd_navi10_display_resume(&g->pipes[i-1]))
+   g->pending&=~bit;
+ }
+ return !g->pending;
+}
+int amd_navi10_group_suspend(void *context){
+ amd_navi10_display_group *g=context;
+ if(!g||!g->mask||(g->mask&~63u)||g->pending)return 0;
+ for(unsigned i=0;i<6;i++){
+  if(!(g->mask&(1u<<i)))continue;
+  amd_navi10_display *d=&g->pipes[i];
+  if(!valid(d)||d->pipe!=i||d->saved)return 0;
+ }
+ for(unsigned i=0;i<6;i++){
+  unsigned bit=1u<<i;
+  if(!(g->mask&bit))continue;
+  int ok=amd_navi10_display_suspend(&g->pipes[i]);
+  if(g->pipes[i].saved)g->pending|=bit;
+  if(!ok){amd_navi10_group_resume(g);return 0;}
+ }
+ return 1;
+}

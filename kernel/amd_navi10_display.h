@@ -13,4 +13,12 @@ typedef struct {
 } amd_navi10_display;
 int amd_navi10_display_suspend(void *);
 int amd_navi10_display_resume(void *);
+/* Only independently timed pipes explicitly owned by the caller.
+ * Zero initialize before use. Resume retries retain failed snapshots. */
+typedef struct {
+ amd_navi10_display pipes[6];
+ unsigned mask, pending;
+} amd_navi10_display_group;
+int amd_navi10_group_suspend(void *);
+int amd_navi10_group_resume(void *);
 #endif
