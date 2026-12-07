@@ -1,5 +1,6 @@
 
 #include "serial.h"
+#include "amd_bar_handoff.h"
 void amd_navi10_boot_probe(void){
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
@@ -10,6 +11,10 @@ void amd_navi10_boot_probe(void){
         int active=(cmd&7u)!=0;
         uint64_t length=active?((cmd&2u)?pci_active_ea_bar32_size(d,5):0):pci_inactive_mem_bar32_size(d,5);
         if(active&&(cmd&2u)&&!length)length=pci_active_rebar32_size(d,5);
+        if(active&&(cmd&2u)&&!length){
+            const char *cmdline=boot_command_line.response?boot_command_line.response->cmdline:0;
+            length=amd_bar5_handoff(cmdline,d->bus,d->slot,d->function,pci_config_read32(d,0x24));
+        }
         int ok=0;
         if(length){
             amd_navi10_info info;
