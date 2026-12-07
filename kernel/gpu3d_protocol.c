@@ -172,3 +172,31 @@ int gpu3d_texture_upload(uint32_t ctx,uint32_t id,uint32_t w,uint32_t h,uint32_t
     request[14]=id;request[16]=w*4u;request[17]=bytes;
     return end(18);
 }
+
+/* Legacy VirGL sampler objects for a level-zero BGRA8 2D texture.
+ * Caller owns unique handles, resource attachment and serialized submission. */
+int gpu3d_sampler_view_create(uint32_t ctx,uint32_t view,uint32_t texture){
+    if(!ctx||!view||!texture)return 0;
+    const uint32_t words[]={0x60601,view,texture,1,0,0,
+                           (0u)|(1u<<3)|(2u<<6)|(3u<<9)};
+    return gpu3d_submit(ctx,words,7);
+}
+int gpu3d_sampler_create(uint32_t ctx,uint32_t sampler,int linear){
+    if(!ctx||!sampler||(linear!=0&&linear!=1))return 0;
+    /* Clamp-to-edge (2), nearest or linear, no mip filtering (2). */
+    uint32_t state=2u|(2u<<3)|(2u<<6)|((uint32_t)linear<<9)|
+                   (2u<<11)|((uint32_t)linear<<13);
+    const uint32_t words[]={0x90701,sampler,state,0,0,0,0,0,0,0};
+    return gpu3d_submit(ctx,words,10);
+}
+int gpu3d_sampler_bind(uint32_t ctx,uint32_t view,uint32_t sampler){
+    if(!ctx||(!view!=!sampler))return 0;
+    /* Fragment stage, slot zero; zero handles unbind both objects. */
+    const uint32_t words[]={0x3000a,1,0,view,0x30012,1,0,sampler};
+    return gpu3d_submit(ctx,words,8);
+}
+int gpu3d_sampler_destroy(uint32_t ctx,uint32_t view,uint32_t sampler){
+    if(!ctx||!view||!sampler||view==sampler)return 0;
+    const uint32_t words[]={0x10603,view,0x10703,sampler};
+    return gpu3d_submit(ctx,words,4);
+}
