@@ -214,3 +214,18 @@ int gpu3d_draw_arrays(uint32_t ctx,uint32_t mode,uint32_t first,uint32_t count){
     uint32_t words[13]={0xc0008,first,count,mode,0,1,0,0,0,0,0,UINT32_MAX,0};
     return gpu3d_submit(ctx,words,13);
 }
+
+/* Indexed legacy draw. The caller supplies the actual index buffer capacity,
+ * ensures indices reference valid vertices, and owns resource lifetime.
+ * Leave index buffer bound after submission, matching index_bind semantics. */
+int gpu3d_draw_indexed(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset,
+    uint32_t capacity,uint32_t mode,uint32_t first,uint32_t count){
+    if(!ctx||!id||(size!=1&&size!=2&&size!=4)||offset%size||
+       offset>=capacity||mode>6||!count)return 0;
+    uint32_t available=(capacity-offset)/size;
+    if(first>=available||count>available-first)return 0;
+    if(!gpu3d_index_bind(ctx,id,size,offset))return 0;
+    /* DRAW_VBO: indexed=1, one instance, no bias/restart, unknown bounds. */
+    uint32_t words[13]={0xc0008,first,count,mode,1,1,0,0,0,0,0,UINT32_MAX,0};
+    return gpu3d_submit(ctx,words,13);
+}
