@@ -158,3 +158,21 @@ int intel_gen6_ring_fence(intel_gen6_ring *r,volatile uint32_t *page,
  r->started=0;
  return -1;
 }
+
+int intel_gen6_render_execute(intel_gen6_ring *r,const uint32_t *words,unsigned n,
+ volatile uint32_t *page,uint32_t address,int owner,int awake,unsigned limit){
+ /* Validate fence resources before publishing any drawing commands. */
+ if(!r||!r->started||!owner||!awake||!limit||!page||
+ ((uintptr_t)page&4095)||!address||(address&4095)||
+ address==r->ggtt_address||page==r->cpu)return 0;
+ int rc=intel_gen6_ring_submit(r,words,n,owner,awake,limit);
+ if(rc!=1)return rc;
+ rc=intel_gen6_ring_fence(r,page,address,owner,awake,limit);
+ if(rc!=1){
+  /* Even if the fence could not be queued, drawing was published.
+   * Do not allow the caller to retry or release in-flight resources. */
+  r->started=0;
+  return -1;
+ }
+ return 1;
+}
