@@ -176,3 +176,19 @@ int intel_gen6_render_execute(intel_gen6_ring *r,const uint32_t *words,unsigned 
  }
  return 1;
 }
+
+/* Sandy Bridge PIPELINE_SELECT (3D), STATE_BASE_ADDRESS (10 dwords).
+ * Explicit modify-enable bits prevent inherited base state. */
+int intel_gen6_pipeline_encode(const intel_gen6_pipeline_bases *s,uint32_t *out,unsigned capacity){
+ if(!s||!out||capacity<11)return 0;
+ const uint32_t bases[5]={s->general,s->surface,s->dynamic,s->indirect,s->instruction};
+ const uint32_t ends[4]={s->general_end,s->dynamic_end,s->indirect_end,s->instruction_end};
+ const unsigned bounded[4]={0,2,3,4};
+ for(unsigned i=0;i<5;i++)if(!bases[i]||(bases[i]&4095u))return 0;
+ for(unsigned i=0;i<4;i++)if((ends[i]&4095u)||ends[i]<=bases[bounded[i]])return 0;
+ out[0]=0x69040000u;
+ out[1]=0x61010008u;
+ for(unsigned i=0;i<5;i++)out[2+i]=bases[i]|1u;
+ for(unsigned i=0;i<4;i++)out[7+i]=(ends[i]-4096u)|1u;
+ return 11;
+}
