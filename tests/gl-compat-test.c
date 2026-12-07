@@ -15,5 +15,15 @@ int main(void){
  uint16_t idx[]={0,1,2};glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);glDrawElements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,idx);assert(color[0]==0x00ff00);
  idx[2]=9;glDrawElements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,idx);assert(glGetError()==GL_INVALID_OPERATION);
  glDrawArrays(GL_TRIANGLES,3,3);assert(glGetError()==GL_INVALID_VALUE);
+ uint32_t pc[25],pd[25];soft3d_target pt={pc,pd,5,5,25};devil_gl_context point={.target=&pt};
+ soft3d_vertex pv[]={{0,0,10,0,0,0xff0000},{4,0,10,0,0,0x0000ff},{4,4,10,0,0,0x0000ff},{0,0,20,0,0,0xffffff},{-2,2,1,0,0,0x00ff00},{2,2,1,0,0,0x00ff00}};
+ assert(devil_gl_make_current(&point)&&devil_gl_vertices(pv,6));glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+ glDrawArrays(GL_POINTS,0,1);assert(pc[0]==0xff0000&&pd[0]==10);
+ glDrawArrays(GL_POINTS,3,1);assert(pc[0]==0xff0000);
+ glDrawArrays(GL_LINES,0,2);assert(pc[2]==0x7f007f&&pc[4]==0x0000ff);
+ glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);glDrawArrays(GL_LINE_STRIP,0,3);assert(pc[14]==0x0000ff&&pc[12]==0);
+ glDrawArrays(GL_LINE_LOOP,0,3);assert(pc[12]!=0);
+ uint16_t li[]={4,5};glDrawElements(GL_LINES,2,GL_UNSIGNED_SHORT,li);assert(pc[10]==0x00ff00&&pc[12]==0x00ff00);
+ assert(glGetError()==0);
  glFlush();glFinish();assert(devil_gl_make_current(0));assert(!glGetString(GL_VENDOR));return 0;
 }

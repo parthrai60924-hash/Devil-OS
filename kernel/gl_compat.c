@@ -53,7 +53,7 @@ int devil_gl_vertices(const soft3d_vertex *v,size_t n){
     current->vertices=v;current->vertex_count=n;return 1;
 }
 static int draw_mode(unsigned mode){
-    if(mode==GL_TRIANGLES||mode==GL_TRIANGLE_STRIP||mode==GL_TRIANGLE_FAN)return 1;
+    if(mode<=GL_TRIANGLE_FAN)return 1;
     error(GL_INVALID_ENUM);return 0;
 }
 static unsigned index_at(const unsigned char *p,unsigned first,unsigned i){
@@ -62,14 +62,51 @@ static unsigned index_at(const unsigned char *p,unsigned first,unsigned i){
     unsigned char *q=(unsigned char *)&v;
     q[0]=p[(size_t)i*2];q[1]=p[(size_t)i*2+1];return v;
 }
+static void plot(soft3d_target *t,int x,int y,unsigned z,uint32_t rgb){
+    if(x<0||y<0||(unsigned)x>=t->width||(unsigned)y>=t->height)return;
+    size_t k=(size_t)y*t->width+(unsigned)x;
+    if(z<t->depth[k]){t->depth[k]=z;t->color[k]=rgb&0xffffffu;}
+}
+static int abs_i(int x){return x<0?-x:x;}
+static void line(soft3d_target *t,const soft3d_vertex *a,const soft3d_vertex *b){
+    int dx=abs_i(b->x-a->x),dy=abs_i(b->y-a->y);
+    int steps=dx>dy?dx:dy;
+    if(!steps){plot(t,a->x,a->y,(unsigned)a->z,a->rgb);return;}
+    for(int i=0;i<=steps;i++){
+        int x=a->x+(b->x-a->x)*i/steps;
+        int y=a->y+(b->y-a->y)*i/steps;
+        unsigned z=(unsigned)(((int64_t)a->z*(steps-i)+(int64_t)b->z*i)/steps);
+        uint32_t rgb=0;
+        for(unsigned shift=0;shift<24;shift+=8){
+            unsigned c=(((a->rgb>>shift)&255u)*(unsigned)(steps-i)+((b->rgb>>shift)&255u)*(unsigned)i)/(unsigned)steps;
+            rgb|=c<<shift;
+        }
+        plot(t,x,y,z,rgb);
+    }
+}
 static void draw(unsigned mode,unsigned first,unsigned n,const unsigned char *p){
-    if(n<3)return;
+    if(n<(mode==GL_POINTS?1u:mode<GL_TRIANGLES?2u:3u))return;
     if(!current->vertices){error(GL_INVALID_OPERATION);return;}
     for(unsigned i=0;i<n;i++){
         unsigned k=index_at(p,first,i);
         if(k>=current->vertex_count){error(GL_INVALID_OPERATION);return;}
         const soft3d_vertex *v=current->vertices+k;
         if(v->x< -8192||v->x>8192||v->y< -8192||v->y>8192||v->z<0||v->z>65535||v->u<0||v->u>65535||v->v<0||v->v>65535){error(GL_INVALID_OPERATION);return;}
+    }
+    if(mode<GL_TRIANGLES){
+        soft3d_target *t=current->target;
+        if(!t||!t->color||!t->depth||t->color==t->depth||!t->width||!t->height||t->width>2048||t->height>2048||t->width>t->capacity/t->height){error(GL_INVALID_OPERATION);return;}
+        if(mode==GL_POINTS){
+            for(unsigned i=0;i<n;i++){
+                const soft3d_vertex *v=current->vertices+index_at(p,first,i);
+                plot(t,v->x,v->y,(unsigned)v->z,v->rgb);
+            }
+        }else{
+            for(unsigned i=0;i+1<n;i+=mode==GL_LINES?2u:1u)
+                line(t,current->vertices+index_at(p,first,i),current->vertices+index_at(p,first,i+1));
+            if(mode==GL_LINE_LOOP)line(t,current->vertices+index_at(p,first,n-1),current->vertices+index_at(p,first,0));
+        }
+        return;
     }
     for(unsigned i=0;i+2<n;i+=mode==GL_TRIANGLES?3:1){
         unsigned a=mode==GL_TRIANGLE_FAN?0:i,b=i+1,c=i+2;

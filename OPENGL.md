@@ -4,4 +4,6 @@ This host-side prototype provides glClearColor, glClear, glGetError and explicit
 
 Expanded subset: glGetString, glFlush, glFinish, and bounded native RGB readback. The version string intentionally claims no conformant OpenGL version. Standard drawing, buffer, texture, shader, framebuffer and context/window-system APIs remain incomplete.
 
-Drawing subset: glDrawArrays and glDrawElements (unsigned-short client indices) support triangles, strips and fans with caller-owned pretransformed native vertices. CPU depth testing is always active. No GL vertex attributes, buffer offsets, clipping, points, lines, instancing or shader semantics. Not standard OpenGL drawing conformance. Client index storage must contain count elements.
+Drawing subset: glDrawArrays and glDrawElements (unsigned-short client indices) support triangles, strips and fans with caller-owned pretransformed native vertices. CPU depth testing is always active. No GL vertex attributes, buffer offsets, full clipping, instancing or shader semantics. Not standard OpenGL drawing conformance. Client index storage must contain count elements.
+
+Point/line subset: GL_POINTS, GL_LINES, GL_LINE_STRIP and GL_LINE_LOOP use single-pixel CPU rasterization, interpolated RGB/depth for lines, bounds checking and depth testing, through both drawing entry points. Native integer screen coordinates; no exact OpenGL diamond-exit rasterization, wide lines, point-size state, multisampling, or shader support. Tests cover points, depth rejection, interpolation, strips, loops, indexed lines and offscreen clipping.

@@ -24,6 +24,10 @@ void glFinish(void);
  * This is a DEVIL extension, not the standard glReadPixels ABI. */
 int devil_gl_read_rgb(unsigned x,unsigned y,unsigned w,unsigned h,
                       unsigned char *out,size_t capacity);
+#define GL_POINTS 0x0000u
+#define GL_LINES 0x0001u
+#define GL_LINE_LOOP 0x0002u
+#define GL_LINE_STRIP 0x0003u
 #define GL_TRIANGLES 0x0004u
 #define GL_TRIANGLE_STRIP 0x0005u
 #define GL_TRIANGLE_FAN 0x0006u
