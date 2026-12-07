@@ -65,3 +65,32 @@ unsigned intel_gen6_boot_activate(void){
  }
  return activated;
 }
+
+/* Sandy Bridge render command streamer, 4 KiB ring. Do not reset an
+ * enabled engine or infer ownership from its register state. */
+enum { RCS_TAIL=0x2030, RCS_HEAD=0x2034, RCS_START=0x2038, RCS_CTL=0x203c };
+int intel_gen6_ring_init(intel_gen6_ring *r,int owner,int awake,unsigned limit){
+ if(!r||r->attempted||r->started||!owner||!awake||!limit||
+ !r->window||!r->window->base||r->window->generation!=60||
+ r->window->length<RCS_CTL+4||!r->cpu||
+ ((uintptr_t)r->cpu&4095)||!r->ggtt_address||(r->ggtt_address&4095))return 0;
+ volatile uint32_t *mm=(volatile uint32_t *)r->window->base;
+ if(mm[RCS_CTL/4]&1u)return 0;
+ r->attempted=1;
+ for(unsigned i=0;i<1024;i++)r->cpu[i]=0; /* MI_NOOP */
+ __sync_synchronize();
+ mm[RCS_TAIL/4]=0;
+ mm[RCS_HEAD/4]=0;
+ mm[RCS_START/4]=r->ggtt_address;
+ (void)mm[RCS_START/4];
+ if((mm[RCS_START/4]&0xfffff000u)!=r->ggtt_address||
+ (mm[RCS_HEAD/4]&0x001ffffcu)||(mm[RCS_TAIL/4]&0x001ffff8u))return 0;
+ mm[RCS_CTL/4]=1u; /* 4 KiB length encoding zero, valid bit one */
+ for(unsigned i=0;i<limit;i++){
+  uint32_t ctl=mm[RCS_CTL/4];
+  if((ctl&0x001ff001u)==1u){r->started=1;return 1;}
+ }
+ mm[RCS_CTL/4]=0;
+ (void)mm[RCS_CTL/4];
+ return 0;
+}
