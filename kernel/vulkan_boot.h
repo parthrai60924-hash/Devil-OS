@@ -5,4 +5,5 @@
 int devil_vk_register_native(const pci_device_t *,struct gpu_native *);
 unsigned devil_vk_boot_scan(void);
 unsigned devil_vk_boot_connected(void);
+int devil_vk_driver_ready(const pci_device_t *,struct gpu_native *,uint64_t,const struct gpu_mm_ops *,void *);
 #endif
