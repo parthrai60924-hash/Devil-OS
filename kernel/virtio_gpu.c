@@ -11,7 +11,9 @@
 #include "timer.h"
 #include "serial.h"
 typedef struct {uint64_t addr;uint32_t len;uint16_t flags,next;} descriptor;
-static volatile uint8_t *common;
+static volatile uint8_t *common,*device_cfg;
+static unsigned cap_count,cap_payload_size;
+static uint8_t cap_payload[4096-24];
 static volatile uint16_t *notify;
 static volatile descriptor *desc;
 static volatile uint16_t *avail,*used_idx;
@@ -40,7 +42,7 @@ static volatile uint8_t *map_cap(unsigned pos,unsigned min,unsigned *length){
     *length=n;return mmio_map_boot_window(phys+offset,n);
 }
 static int discover(void){
-    unsigned notify_len=0,mult=0,common_len=0;
+    unsigned notify_len=0,mult=0,common_len=0,device_len=0;
     volatile uint8_t *notify_base=0;
     if(!(pci_config_read32(dev,4)&0x00100000u))return 0;
     unsigned pos=pci_config_read32(dev,0x34)&0xfc;
@@ -49,6 +51,7 @@ static int discover(void){
         unsigned next=(h>>8)&0xfc,len=(h>>16)&255,type=h>>24;
         if((h&255)==9&&len>=16&&pos+len<=256){
             if(type==1&&!common)common=map_cap(pos,56,&common_len);
+            if(type==4&&!device_cfg)device_cfg=map_cap(pos,16,&device_len);
             if(type==2&&len>=20&&!notify_base){notify_base=map_cap(pos,2,&notify_len);mult=pci_config_read32(dev,pos+16);}
         }
         if(next==pos)break;
@@ -183,21 +186,45 @@ static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes){
 /* Query advertised capsets before submitting VirGL commands. A fixed
  * response page bounds the maximum capability payload we can consume. */
 static int gpu3d_discover_caps(void){
-    virgl_caps_ready=0;virgl_capset=0;virgl_version=0;
-    for(unsigned index=0;index<64;index++){
+    virgl_caps_ready=0;virgl_capset=0;virgl_version=0;cap_payload_size=0;
+    if(!device_cfg)return 0;
+    /* num_capsets is device configuration offset 12. Read a stable snapshot. */
+    int stable=0;
+    for(unsigned attempt=0;attempt<16;attempt++){
+        uint8_t generation=common[21];
+        fence();
+        cap_count=*(volatile uint32_t *)(device_cfg+12);
+        fence();
+        if(generation==common[21]){stable=1;break;}
+    }
+    if(!stable||!cap_count||cap_count>64)return 0;
+    for(unsigned index=0;index<cap_count;index++){
         prepare(0x108);req[6]=index;
         if(!send(32,0x1102)||response_bytes<40)return 0;
         unsigned id=rsp[6],version=rsp[7],size=rsp[8];
-        if(!id)break;
+        if(!id)continue;
         /* Legacy VirGL contexts use capset 1, not Venus or other protocols. */
         if(id!=1||!version||!size||size>4096-24)continue;
         prepare(0x109);req[6]=id;req[7]=version;
         if(!send(32,0x1103)||response_bytes<24+size)return 0;
+        for(unsigned i=0;i<size;i++)cap_payload[i]=((volatile uint8_t *)rsp)[24+i];
+        cap_payload_size=size;
         virgl_capset=id;virgl_version=version;virgl_caps_ready=1;
         gpu_error("VirGL capability payload received");
         return 1;
     }
     return 0;
+}
+/* Copy the cached legacy VirGL capability payload to a caller-owned buffer.
+ * A null buffer queries the required size. No partial copies. */
+unsigned gpu3d_get_caps(uint32_t *id,uint32_t *version,void *buffer,unsigned capacity){
+    if(!virgl_caps_ready||failed)return 0;
+    if(id)*id=virgl_capset;
+    if(version)*version=virgl_version;
+    if(!buffer)return cap_payload_size;
+    if(capacity<cap_payload_size)return 0;
+    for(unsigned i=0;i<cap_payload_size;i++)((uint8_t *)buffer)[i]=cap_payload[i];
+    return cap_payload_size;
 }
 static int gpu3d_pixel_test(void){
     const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
