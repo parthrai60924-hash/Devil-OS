@@ -50,6 +50,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/intel_mmio.o \
           build/kernel/intel_gen6_memory.o \
           build/kernel/intel_gen6_device.o \
+          build/kernel/intel_gen6_native.o \
           build/kernel/gpu_inventory_report.o \
           build/kernel/amd_navi10.o \
           build/kernel/gpu_quiesce.o \

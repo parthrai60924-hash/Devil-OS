@@ -1,0 +1,22 @@
+#ifndef DEVIL_INTEL_GEN6_NATIVE_H
+#define DEVIL_INTEL_GEN6_NATIVE_H
+#include "intel_gen6_device.h"
+#include "gpu_native.h"
+/* Single trusted context, exclusive reserved GGTT interval, serialized owner.
+ * Backing DMA range and scratch must remain pinned and disjoint. Caller
+ * supplies an initialized engine and synchronous residency/run callbacks.
+ * Keep all structures live; no boot-time probe or engine initialization. */
+typedef struct {
+ int (*save)(void *,uint32_t,uint64_t,uint64_t,uint64_t);
+ int (*load)(void *,uint32_t,uint64_t,uint64_t,uint64_t);
+ int (*run)(void *,uint32_t,const uint32_t *,unsigned);
+} intel_gen6_native_ops;
+typedef struct {
+ intel_gen6_device_ggtt *device;
+ intel_gen6_native_ops ops;
+ void *cookie;
+ uint64_t dma,size,scratch;
+ uint32_t context;
+} intel_gen6_native;
+int intel_gen6_native_bind(struct gpu_native *,intel_gen6_native *,intel_gen6_device_ggtt *,uint16_t,uint32_t,uint64_t,uint64_t,uint64_t,const intel_gen6_native_ops *,void *);
+#endif
