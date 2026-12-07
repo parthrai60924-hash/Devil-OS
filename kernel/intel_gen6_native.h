@@ -48,4 +48,13 @@ typedef struct {
 } intel_gen6_ring;
 int intel_gen6_ring_init(intel_gen6_ring *,int exclusive_idle_owner,
  int forcewake_held,unsigned poll_limit);
+
+/* Trusted kernel packets only, with all referenced resources pinned.
+ * Serialized owner holds GT power and forcewake throughout. Return 1
+ * means queued, not completed; caller must fence before releasing resources.
+ * Return -1 means uncertain submission; stop and recover before retry.
+ * Return 0 means no submission. Packets must be complete and must not
+ * modify ring control or escape the owner's trusted address space. */
+int intel_gen6_ring_submit(intel_gen6_ring *,const uint32_t *,unsigned,
+ int exclusive_owner,int forcewake_held,unsigned poll_limit);
 #endif
