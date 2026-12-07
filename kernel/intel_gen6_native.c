@@ -40,3 +40,28 @@ int intel_gen6_native_bind(struct gpu_native *n,intel_gen6_native *a,intel_gen6_
  if(!gpu_native_bind(n,0x8086,id,size,&callbacks,a)){*a=(intel_gen6_native){0};return 0;}
  return 1;
 }
+
+/* The boot scanner never maps or starts a live device without its owner. */
+#include "vulkan_boot.h"
+static intel_gen6_boot_provider provider;
+static unsigned scanned,activated;
+int intel_gen6_boot_register_provider(intel_gen6_boot_provider p){
+ if(!p||provider||scanned)return 0;
+ provider=p;return 1;
+}
+unsigned intel_gen6_boot_activate(void){
+ if(scanned)return activated;
+ scanned=1;
+ if(!provider)return 0;
+ for(unsigned i=0;i<pci_device_count();i++){
+  const pci_device_t *d=pci_device_get(i);
+  if(!d||d->vendor_id!=0x8086||d->class_code!=3||
+    (d->device_id!=0x0102&&d->device_id!=0x0106&&d->device_id!=0x010a)||
+    pci_config_read32(d,0)!=((uint32_t)d->device_id<<16|d->vendor_id))continue;
+  intel_gen6_boot_resources r={0};
+  if(!provider(d,&r))continue;
+  if(!intel_gen6_native_bind(r.native,r.adapter,r.ggtt,d->device_id,r.context,r.dma,r.size,r.scratch,&r.ops,r.cookie))continue;
+  if(devil_vk_register_native(d,r.native))activated++;
+ }
+ return activated;
+}

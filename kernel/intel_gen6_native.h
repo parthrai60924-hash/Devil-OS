@@ -19,4 +19,19 @@ typedef struct {
  uint32_t context;
 } intel_gen6_native;
 int intel_gen6_native_bind(struct gpu_native *,intel_gen6_native *,intel_gen6_device_ggtt *,uint16_t,uint32_t,uint64_t,uint64_t,uint64_t,const intel_gen6_native_ops *,void *);
+/* Boot-only provider: return success only after exclusive engine ownership,
+ * GT power, reserved GGTT and pinned DMA resources are established. No
+ * provider means no activation. Provider owns all returned storage. */
+typedef struct {
+ struct gpu_native *native;
+ intel_gen6_native *adapter;
+ intel_gen6_device_ggtt *ggtt;
+ uint32_t context;
+ uint64_t dma,size,scratch;
+ intel_gen6_native_ops ops;
+ void *cookie;
+} intel_gen6_boot_resources;
+typedef int (*intel_gen6_boot_provider)(const pci_device_t *,intel_gen6_boot_resources *);
+int intel_gen6_boot_register_provider(intel_gen6_boot_provider);
+unsigned intel_gen6_boot_activate(void);
 #endif
