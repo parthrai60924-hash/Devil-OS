@@ -20,5 +20,17 @@ int main(void){
     assert(!intel_mmio_init(0,&w)&&!intel_mmio_init(&d,0)&&calls==1);
     low=0xf0001004;assert(!intel_mmio_init(&d,&w)&&calls==1);low=0xf0000004;
     fail=1;assert(!intel_mmio_init(&d,&w)&&!w.base&&calls==2);
+    unsigned off=0;uint32_t value=0;
+    static uint32_t registers[INTEL_MMIO_REG_BYTES/4];
+    assert(intel_mmio_reg_offset(60,INTEL_PIPECONF_A,&off)&&off==0x70008);
+    assert(!intel_mmio_reg_offset(60,INTEL_PIPECONF_C,&off));
+    assert(intel_mmio_reg_offset(70,INTEL_PIPECONF_C,&off)&&off==0x72008);
+    assert(!intel_mmio_reg_offset(110,INTEL_PIPECONF_A,&off));
+    assert(!intel_mmio_reg_offset(90,(intel_display_reg)99,&off));
+    w.base=registers;w.length=sizeof registers;w.generation=90;
+    registers[0x70008/4]=0x12345678;
+    assert(!intel_mmio_display_read(&w,INTEL_PIPECONF_A,0,&value));
+    assert(intel_mmio_display_read(&w,INTEL_PIPECONF_A,1,&value)&&value==0x12345678);
+    w.length=4;assert(!intel_mmio_display_read(&w,INTEL_PIPECONF_A,1,&value));
     return 0;
 }
