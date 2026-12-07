@@ -29,6 +29,7 @@ extern void timer_init_mp(void);
 #include "gpu_inventory.h"
 #include "vulkan_boot.h"
 #include "intel_gen6_native.h"
+#include "intel_gen6_provider.h"
 #include "amd_navi10.h"
 #include "pci.h"
 #include "xhci.h"
@@ -689,6 +690,7 @@ void kernel_main(void)
     platform_acpi_init();
     if(boot_memory_ready&&!boot_option("amd-gpu-disable"))amd_navi10_boot_probe();
     if(boot_memory_ready&&!boot_option("intel-gpu-disable")){
+        (void)intel_gen6_provider_install();
         if(intel_gen6_boot_activate())serial_print("Intel Gen6: native backend registered.\r\n");
         else serial_print("Intel Gen6: no ready native engine; framebuffer fallback.\r\n");
     }
