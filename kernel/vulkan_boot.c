@@ -27,3 +27,16 @@ unsigned devil_vk_boot_scan(void){
     return connected;
 }
 unsigned devil_vk_boot_connected(void){return connected;}
+
+/* Driver completion callback: owner must have initialized the physical
+ * engine and established DMA ownership before calling. A failed registry
+ * insertion leaves the engine bound but not exposed to Vulkan. */
+int devil_vk_driver_ready(const pci_device_t *d,struct gpu_native *n,
+    uint64_t size,const struct gpu_mm_ops *ops,void *cookie){
+    if(!d||!n||n->ready||gpu_classify(d)==GPU_NONE||
+       pci_config_read32(d,0)!=((uint32_t)d->device_id<<16|d->vendor_id))return 0;
+    if(!gpu_native_bind(n,d->vendor_id,d->device_id,size,ops,cookie))return 0;
+    if(!devil_vk_register_native(d,n))return 0;
+    (void)devil_vk_boot_scan();
+    return 1;
+}
