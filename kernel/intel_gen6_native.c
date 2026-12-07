@@ -94,3 +94,35 @@ int intel_gen6_ring_init(intel_gen6_ring *r,int owner,int awake,unsigned limit){
  (void)mm[RCS_CTL/4];
  return 0;
 }
+
+int intel_gen6_ring_submit(intel_gen6_ring *r,const uint32_t *words,unsigned n,
+ int owner,int awake,unsigned limit){
+ if(!r||!r->started||!owner||!awake||!words||!n||n>64||!limit||
+ !r->window||!r->window->base||!r->cpu)return 0;
+ volatile uint32_t *mm=(volatile uint32_t *)r->window->base;
+ unsigned bytes=((n+1u)&~1u)*4u;
+ for(unsigned i=0;i<limit;i++){
+  if((mm[RCS_CTL/4]&0x001ff001u)!=1u||
+     (mm[RCS_START/4]&0xfffff000u)!=r->ggtt_address){r->started=0;return -1;}
+  unsigned head=mm[RCS_HEAD/4]&0x001ffffcu;
+  unsigned tail=mm[RCS_TAIL/4]&0x001ffff8u;
+  if(head>=4096||tail>=4096){r->started=0;return -1;}
+  /* Leave two cachelines unused to distinguish full from empty and
+   * avoid overwriting the command streamer's prefetched region.
+   * Pad to the end before wrapping so packets never straddle it. */
+  unsigned pad=tail+bytes>4096?4096-tail:0;
+  unsigned free=(head-tail-128u)&4095u;
+  unsigned used=(tail-head)&4095u;
+  if(used>4096-128u||free<bytes+pad)continue;
+  for(unsigned j=0;j<pad/4;j++)r->cpu[tail/4+j]=0;
+  unsigned pos=(tail+pad)&4095u;
+  for(unsigned j=0;j<n;j++)r->cpu[pos/4+j]=words[j];
+  if(n&1u)r->cpu[pos/4+n]=0;
+  unsigned next=(pos+bytes)&4095u;
+  __sync_synchronize();
+  mm[RCS_TAIL/4]=next;
+  if((mm[RCS_TAIL/4]&0x001ffff8u)!=next){r->started=0;return -1;}
+  return 1;
+ }
+ return 0;
+}
