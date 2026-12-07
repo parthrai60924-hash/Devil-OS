@@ -14,4 +14,6 @@ typedef struct {
 int intel_gen6_pte(uint64_t physical,uint32_t *out);
 int intel_gen6_ggtt_map(intel_gen6_ggtt *,unsigned first,uint64_t physical,unsigned pages);
 int intel_gen6_ggtt_replace_scratch(intel_gen6_ggtt *,unsigned first,unsigned pages,uint64_t scratch);
+/* Immutable array of pinned DMA addresses, one per page. */
+int intel_gen6_ggtt_map_pages(intel_gen6_ggtt *,unsigned first,const uint64_t *dma,unsigned pages);
 #endif

@@ -29,3 +29,17 @@ int intel_gen6_ggtt_replace_scratch(intel_gen6_ggtt *g,unsigned first,unsigned p
  for(unsigned i=0;i<pages;i++)g->ptes[first+i]=pte;
  sync(g,first+pages-1);return 1;
 }
+
+/* Map noncontiguous pinned device-visible DMA pages. Validate the entire
+ * list before changing hardware. Caller serializes access and keeps the
+ * address array immutable until return. */
+int intel_gen6_ggtt_map_pages(intel_gen6_ggtt *g,unsigned first,const uint64_t *dma,unsigned pages){
+ uint32_t pte;
+ if(!dma||!range(g,first,pages))return 0;
+ for(unsigned i=0;i<pages;i++)if(!intel_gen6_pte(dma[i],&pte))return 0;
+ for(unsigned i=0;i<pages;i++){
+  (void)intel_gen6_pte(dma[i],&pte);
+  g->ptes[first+i]=pte;
+ }
+ sync(g,first+pages-1);return 1;
+}
