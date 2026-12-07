@@ -24,6 +24,8 @@ jobs:
           bash tests/run-dv-tests.sh
           bash tests/run-driver-components.sh
           make check CC=clang LD=ld.lld READELF=llvm-readelf
+          cc -std=c11 -Wall -Wextra -Werror -Ikernel tests/nvidia-firmware-profile-test.c -o /tmp/nvidia-firmware-profile-test
+          /tmp/nvidia-firmware-profile-test
       - name: Package full recovered folder
         run: |
           mkdir -p "$RUNNER_TEMP/DEVIL-OS"

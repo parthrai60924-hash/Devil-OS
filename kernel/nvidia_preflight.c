@@ -1,5 +1,6 @@
 #include "gpu_inventory.h"
 #include "serial.h"
+#include "nvidia_firmware_profile.h"
 /* Discovery only. Never enables DMA, writes PCI or GPU registers, or claims a native backend. */
 void nvidia_preflight_report(const pci_device_t *d){
     const char *arch=gpu_nvidia_architecture(d);
@@ -13,5 +14,9 @@ void nvidia_preflight_report(const pci_device_t *d){
     if(raw==UINT32_MAX || (raw&1u) || (((raw>>1)&3u)!=0 && ((raw>>1)&3u)!=2) || !pci_mmio_bar(d,0)){
         serial_print("NVIDIA: no valid assigned register BAR\r\n");return;
     }
+    enum nvidia_fw_family fw=nvidia_fw_family_for(d->device_id);
+    if(fw==NVIDIA_FW_GSP)serial_print("NVIDIA firmware: GSP backend required; not loaded\r\n");
+    else if(fw==NVIDIA_FW_LEGACY)serial_print("NVIDIA firmware: legacy backend required; not loaded\r\n");
+    else serial_print("NVIDIA firmware: unsupported identity\r\n");
     serial_print("NVIDIA: PCI preflight passed; native engine remains unbound\r\n");
 }
