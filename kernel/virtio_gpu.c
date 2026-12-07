@@ -229,8 +229,8 @@ unsigned gpu3d_get_caps(uint32_t *id,uint32_t *version,void *buffer,unsigned cap
 /* Exercise host shader execution, not just successful command replies.
  * Run in a dedicated context; destroy it before releasing backing pages. */
 static int gpu3d_shader_test(void){
-    static const char vs[]="VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nMOV OUT[0], IN[0]\nEND\n";
-    static const char fs[]="FRAG\nDCL OUT[0], COLOR\nIMM[0] FLT32 {0.0, 1.0, 0.0, 1.0}\nMOV OUT[0], IMM[0]\nEND\n";
+    static const char vs[]="VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nIMM[0] FLT32 {0.5, 0.0, 0.0, 0.0}\nADD OUT[0], IN[0], IMM[0]\nEND\n";
+    static const char fs[]="FRAG\nDCL OUT[0], COLOR\nIMM[0] FLT32 {0.0, 0.5, 0.0, 0.5}\nADD OUT[0], IMM[0], IMM[0]\nEND\n";
     static const uint32_t positions[]={0xbf000000,0xbf000000,0,0x3f800000,0x3f000000,0xbf000000,0,0x3f800000,0,0x3f000000,0,0x3f800000};
     const unsigned ctx=3,rt=3,vb=4;
     uint64_t p=pmm_alloc_page(),q=pmm_alloc_page();
@@ -252,7 +252,11 @@ static int gpu3d_shader_test(void){
     if(!gpu3d_shader_bind(ctx,21,0)||!gpu3d_shader_bind(ctx,22,1)||!gpu3d_triangle_state(ctx,30,vb)||!gpu3d_draw_triangle(ctx))goto done;
     if(!gpu3d_readback(ctx,rt,16,16))goto done;
     fence();
-    if(pixels[8*16+8]==0xff00ff00u&&pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u)ok=1;
+    /* The vertex shader translates the triangle right by four pixels.
+     * The fragment shader computes green using ADD. Both stages must
+     * affect the readback; a pass-through vertex shader cannot pass. */
+    if(pixels[8*16+12]==0xff00ff00u&&pixels[8*16+8]==0xffff0000u&&
+       pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u)ok=1;
 done:
     if(context&&!gpu3d_context_destroy(ctx))clean=0;
     if(ra&&!gpu3d_backing_detach(rt))clean=0;
