@@ -3,6 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gfx-hardware-test.c -o "$tmp/gfx-hardware-test"
+"$tmp/gfx-hardware-test"
+echo "VirGL hardware API bridge mock tests passed."
 clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/driver-components-test.c kernel/usb_boot_input.c kernel/thermal_decode.c -o "$tmp/test"
 "$tmp/test"
 echo "Driver component tests passed (not hardware tests)."
