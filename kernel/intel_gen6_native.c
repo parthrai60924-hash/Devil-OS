@@ -192,3 +192,17 @@ int intel_gen6_pipeline_encode(const intel_gen6_pipeline_bases *s,uint32_t *out,
  for(unsigned i=0;i<4;i++)out[7+i]=(ends[i]-4096u)|1u;
  return 11;
 }
+
+/* Frame trusted Gen6 payloads; the caller must establish URB and
+ * state pointers and follow the hardware's state transition rules. */
+int intel_gen6_stages_encode(const intel_gen6_stage_payloads *s,uint32_t *out,unsigned capacity){
+ if(!s||!out||capacity<46)return 0;
+ const uint32_t *payload[5]={s->vs,s->gs,s->clip,s->sf,s->wm};
+ const unsigned lengths[5]={5,6,3,19,8};
+ unsigned pos=0;
+ for(unsigned i=0;i<5;i++){
+  out[pos++]=0x78100000u|(i<<16)|(lengths[i]-1u);
+  for(unsigned j=0;j<lengths[i];j++)out[pos++]=payload[i][j];
+ }
+ return (int)pos;
+}
