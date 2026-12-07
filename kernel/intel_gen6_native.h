@@ -85,4 +85,13 @@ typedef struct {
  uint32_t general_end,dynamic_end,indirect_end,instruction_end;
 } intel_gen6_pipeline_bases;
 int intel_gen6_pipeline_encode(const intel_gen6_pipeline_bases *,uint32_t *,unsigned);
+
+/* Trusted prepacked Gen6 stage payloads, excluding command headers.
+ * The owner supplies compiler-specific shader binaries, URB allocation,
+ * binding tables, constants and all valid stage fields. This encoder
+ * validates framing only, not hardware semantics or GPU addresses. */
+typedef struct {
+ uint32_t vs[5],gs[6],clip[3],sf[19],wm[8];
+} intel_gen6_stage_payloads;
+int intel_gen6_stages_encode(const intel_gen6_stage_payloads *,uint32_t *,unsigned);
 #endif
