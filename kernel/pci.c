@@ -1,4 +1,5 @@
 #include "pci.h"
+#include "pci_bar_size.h"
 #include "mmio.h"
 #include "serial.h"
 
@@ -224,13 +225,11 @@ uint64_t pci_inactive_mem_bar32_size(const pci_device_t *d,unsigned index){
         ((uint32_t)d->slot<<11)|((uint32_t)d->function<<8)|off;
     __asm__ volatile("outl %0, %w1"::"a"(address),"Nd"(0xcf8));
     __asm__ volatile("outl %0, %w1"::"a"(UINT32_MAX),"Nd"(0xcfc));
-    uint32_t mask=pci_config_read32(d,off)&~15u;
+    uint32_t mask=pci_config_read32(d,off);
     __asm__ volatile("outl %0, %w1"::"a"(address),"Nd"(0xcf8));
     __asm__ volatile("outl %0, %w1"::"a"(old),"Nd"(0xcfc));
-    if(pci_config_read32(d,off)!=old||!mask)return 0;
-    uint32_t size=~mask+1u;
-    if(!size||(size&(size-1u))||((old&~15u)&(size-1u)))return 0;
-    return size;
+    if(pci_config_read32(d,off)!=old)return 0;
+    return pci_bar32_decode(old,mask);
 }
 
 /* Read-only PCI Enhanced Allocation lookup for a 32-bit memory BAR.
