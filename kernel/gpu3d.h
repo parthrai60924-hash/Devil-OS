@@ -49,4 +49,7 @@ int gpu3d_sampler_view_create(uint32_t ctx,uint32_t view,uint32_t texture);
 int gpu3d_sampler_create(uint32_t ctx,uint32_t sampler,int linear);
 int gpu3d_sampler_bind(uint32_t ctx,uint32_t view,uint32_t sampler);
 int gpu3d_sampler_destroy(uint32_t ctx,uint32_t view,uint32_t sampler);
+/* General draw helpers: legacy PIPE primitive modes 0 through 6. */
+int gpu3d_viewport_set(uint32_t ctx,const uint32_t scale[3],const uint32_t translate[3]);
+int gpu3d_draw_arrays(uint32_t ctx,uint32_t mode,uint32_t first,uint32_t count);
 #endif
