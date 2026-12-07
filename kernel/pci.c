@@ -206,3 +206,28 @@ void pci_probe(void)
     else if (omitted)
         serial_print("PCI: Inventory full; additional functions omitted.\r\n");
 }
+
+/* Boot-only, inactive endpoint resource sizing. Never disturb a live
+ * display controller or a bus-mastering function. Caller owns PCI config. */
+uint64_t pci_inactive_mem_bar32_size(const pci_device_t *d,unsigned index){
+    if(!d||d->header_type!=0||index>5||(pci_read_command(d)&7u))return 0;
+    for(unsigned i=0;i<index;i++){
+        uint32_t v=pci_config_read32(d,0x10+4*i);
+        if(v==UINT32_MAX)return 0;
+        if((v&7u)==4u){if(i+1==index)return 0;i++;}
+    }
+    unsigned off=0x10+4*index;
+    uint32_t old=pci_config_read32(d,off);
+    if(old==UINT32_MAX||(old&7u)||!(old&~15u))return 0;
+    uint32_t address=0x80000000u|((uint32_t)d->bus<<16)|
+        ((uint32_t)d->slot<<11)|((uint32_t)d->function<<8)|off;
+    __asm__ volatile("outl %0, %w1"::"a"(address),"Nd"(0xcf8));
+    __asm__ volatile("outl %0, %w1"::"a"(UINT32_MAX),"Nd"(0xcfc));
+    uint32_t mask=pci_config_read32(d,off)&~15u;
+    __asm__ volatile("outl %0, %w1"::"a"(address),"Nd"(0xcf8));
+    __asm__ volatile("outl %0, %w1"::"a"(old),"Nd"(0xcfc));
+    if(pci_config_read32(d,off)!=old||!mask)return 0;
+    uint32_t size=~mask+1u;
+    if(!size||(size&(size-1u))||((old&~15u)&(size-1u)))return 0;
+    return size;
+}

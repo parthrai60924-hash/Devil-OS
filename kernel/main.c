@@ -27,6 +27,7 @@ extern void timer_init_mp(void);
 #include "gpu3d.h"
 #include "soft3d.h"
 #include "gpu_inventory.h"
+#include "amd_navi10.h"
 #include "pci.h"
 #include "xhci.h"
 #include "ehci.h"
@@ -683,6 +684,7 @@ void kernel_main(void)
     if (!boot_memory_ready)
         serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
 
+    if(boot_memory_ready&&!boot_option("amd-gpu-disable"))amd_navi10_boot_probe();
     platform_acpi_init();
     if(boot_memory_ready&&!boot_option("ar9285-disable")){
         if(boot_option("ar9285-probe"))ar9285_probe();
@@ -939,3 +941,5 @@ void kernel_main(void)
         __asm__ volatile ("pause");
     }
 }
+
+#include "amd_navi10_boot.inc"
