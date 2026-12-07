@@ -219,3 +219,6 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu-native-test.c kernel/gpu_native.c kernel/gpu_mm.c -o "$tmp/gpu-native-test"
 "$tmp/gpu-native-test"
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/intel-gen6-memory-test.c kernel/intel_gen6_memory.c -o "$tmp/intel-gen6-memory-test"
+"$tmp/intel-gen6-memory-test"

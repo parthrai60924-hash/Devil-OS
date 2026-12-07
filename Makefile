@@ -47,6 +47,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/gfx_api.o \
           build/kernel/gpu_inventory.o \
           build/kernel/intel_mmio.o \
+          build/kernel/intel_gen6_memory.o \
           build/kernel/gpu_inventory_report.o \
           build/kernel/amd_navi10.o \
           build/kernel/gpu_quiesce.o \
