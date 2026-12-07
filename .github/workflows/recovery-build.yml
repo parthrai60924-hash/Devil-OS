@@ -33,6 +33,8 @@ jobs:
           make check CC=clang LD=ld.lld READELF=llvm-readelf
           cc -std=c11 -Wall -Wextra -Werror -Ikernel tests/nvidia-firmware-profile-test.c -o /tmp/nvidia-firmware-profile-test
           /tmp/nvidia-firmware-profile-test
+          cc -std=c11 -Wall -Wextra -Werror -Ikernel tests/vulkan-spirv-test.c -o /tmp/vulkan-spirv-test
+          /tmp/vulkan-spirv-test
       - name: Package full recovered folder
         run: |
           mkdir -p "$RUNNER_TEMP/DEVIL-OS"
