@@ -70,6 +70,11 @@ void gpu_inventory_report(void){
         char line[PCI_DESCRIPTION_SIZE];pci_format_device(d,line);
         serial_print("GPU inventory: ");serial_print(gpu_vendor_name(v));serial_print(" ");serial_print(line);
         serial_print(" (identity only; no hardware acceleration claim)\r\n");found++;
+        if(v==GPU_INTEL){
+            const intel_gpu_profile *p=intel_gpu_profile_lookup(d);
+            if(p){serial_print("Intel profile: ");serial_print(p->platform);serial_print(" / ");serial_print(p->architecture);serial_print("\r\n");}
+            else serial_print("Intel profile: unknown device; unbound\r\n");
+        }
         if(v==GPU_AMD){amd_resources(d);amd_preinit(d);}
         if(v==GPU_NVIDIA)nvidia_preflight_report(d);
     }

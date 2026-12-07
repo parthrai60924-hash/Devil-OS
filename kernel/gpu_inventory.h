@@ -8,4 +8,8 @@ const char *gpu_vendor_name(gpu_vendor);
 const char *gpu_nvidia_architecture(const pci_device_t *);
 void nvidia_preflight_report(const pci_device_t *);
 void gpu_inventory_report(void);
+typedef struct { uint16_t device_id; const char *platform; const char *architecture; } intel_gpu_profile;
+/* Returns null for unknown IDs; recognition does not imply driver support. */
+const intel_gpu_profile *intel_gpu_profile_lookup(const pci_device_t *);
 #endif
+
