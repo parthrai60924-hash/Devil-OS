@@ -9,6 +9,7 @@ void amd_navi10_boot_probe(void){
         uint16_t cmd=pci_read_command(d);
         int active=(cmd&7u)!=0;
         uint64_t length=active?((cmd&2u)?pci_active_ea_bar32_size(d,5):0):pci_inactive_mem_bar32_size(d,5);
+        if(active&&(cmd&2u)&&!length)length=pci_active_rebar32_size(d,5);
         int ok=0;
         if(length){
             amd_navi10_info info;

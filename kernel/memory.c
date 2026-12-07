@@ -2,6 +2,7 @@
 #include <limine.h>
 
 #include "memory.h"
+#include "pci.h"
 #include "acpi_power.h"
 #include "serial.h"
 #include "mmio.h"
@@ -496,7 +497,14 @@ void platform_acpi_init(void)
             continue;
         }
         unsigned size = acpi_u32(table + 4);
-        if (!(acpi_flags & ACPI_FADT) && acpi_signature(table, "FACP") && size >= 116) {
+        if(acpi_signature(table,"MCFG")&&size>=44&&(size-44)%16==0){
+            for(unsigned off=44;off<size;off+=16){
+                const uint8_t *e=table+off;
+                if(e[8]==0&&e[9]==0&&acpi_u32(e+12)==0)
+                    pci_register_ecam(acpi_u64(e),e[10],e[11]);
+            }
+        }
+        else if (!(acpi_flags & ACPI_FADT) && acpi_signature(table, "FACP") && size >= 116) {
             acpi_flags |= ACPI_FADT;
             uint64_t dsdt_addr=size>=148?acpi_u64(table+140):0;
             if(!dsdt_addr)dsdt_addr=acpi_u32(table+40);

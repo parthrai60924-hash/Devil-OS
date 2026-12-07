@@ -1,4 +1,5 @@
 #include "pci.h"
+#include "mmio.h"
 #include "serial.h"
 
 enum { PCI_INVENTORY_CAPACITY = 256 };
@@ -265,6 +266,61 @@ uint64_t pci_active_ea_bar32_size(const pci_device_t *d,unsigned index){
             return result;
         }
         cap=(head>>8)&255u;
+    }
+    return 0;
+}
+
+/* Segment zero ECAM windows from a checksummed ACPI MCFG table. */
+static uint64_t ecam_base[256];
+void pci_register_ecam(uint64_t base,unsigned first,unsigned last){
+    if(!base||(base&0xfffffu)||first>last||last>255||
+       base>UINT64_MAX-((uint64_t)(last+1)<<20))return;
+    for(unsigned b=first;b<=last;b++){
+        uint64_t addr=base+((uint64_t)b<<20);
+        if(ecam_base[b]&&ecam_base[b]!=addr)return;
+    }
+    for(unsigned b=first;b<=last;b++)ecam_base[b]=base+((uint64_t)b<<20);
+}
+uint64_t pci_active_rebar32_size(const pci_device_t *d,unsigned index){
+    if(!d||d->header_type!=0||index>5||!ecam_base[d->bus]||
+       d->slot>31||d->function>7)return 0;
+    uint32_t bar=pci_config_read32(d,0x10+4*index);
+    if(!bar||bar==UINT32_MAX||(bar&15u))return 0;
+    for(unsigned i=0;i<index;i++){
+        uint32_t v=pci_config_read32(d,0x10+4*i);
+        if(v==UINT32_MAX)return 0;
+        if((v&7u)==4u){if(i+1==index)return 0;i++;}
+    }
+    volatile uint32_t *cfg=mmio_map_boot_window(ecam_base[d->bus]+
+        ((uint64_t)d->slot<<15)+((uint64_t)d->function<<12),4096);
+    if(!cfg||cfg[0]!=((uint32_t)d->device_id<<16|d->vendor_id)||
+       cfg[(0x10+4*index)/4]!=bar)return 0;
+    unsigned pos=0x100;
+    for(unsigned steps=0;steps<960;steps++){
+        if(pos<0x100||pos>0xffc||(pos&3u))return 0;
+        uint32_t hdr=cfg[pos/4];
+        if(!hdr||hdr==UINT32_MAX)return 0;
+        if((hdr&0xffffu)==0x15u){
+            if(pos>0xff4)return 0;
+            unsigned count=(cfg[(pos+8)/4]>>5)&7u;
+            if(!count||count>6||pos+4+8*count>4096)return 0;
+            unsigned seen=0;uint64_t result=0;
+            for(unsigned i=0;i<count;i++){
+                uint32_t cap=cfg[(pos+4+8*i)/4],ctrl=cfg[(pos+8+8*i)/4];
+                unsigned idx=ctrl&7u,sz=(ctrl>>8)&31u;
+                if(idx>5||(seen&(1u<<idx)))return 0;
+                seen|=1u<<idx;
+                if(idx!=index)continue;
+                if(sz>12||!(cap&(1u<<(sz+4))))return 0;
+                uint64_t size=UINT64_C(1)<<(20+sz);
+                if((bar&~15u)%size||size>UINT64_C(0x100000000)-(bar&~15u))return 0;
+                result=size;
+            }
+            return result;
+        }
+        unsigned next=hdr>>20;
+        if(next<=pos)return 0;
+        pos=next;
     }
     return 0;
 }

@@ -33,4 +33,6 @@ void pci_format_device(const pci_device_t *device, char out[PCI_DESCRIPTION_SIZE
 
 uint64_t pci_inactive_mem_bar32_size(const pci_device_t *,unsigned);
 uint64_t pci_active_ea_bar32_size(const pci_device_t *,unsigned);
+void pci_register_ecam(uint64_t,unsigned,unsigned);
+uint64_t pci_active_rebar32_size(const pci_device_t *,unsigned);
 #endif

@@ -684,8 +684,8 @@ void kernel_main(void)
     if (!boot_memory_ready)
         serial_print("BOOT WARNING: Memory map or PMM unavailable.\r\n");
 
-    if(boot_memory_ready&&!boot_option("amd-gpu-disable"))amd_navi10_boot_probe();
     platform_acpi_init();
+    if(boot_memory_ready&&!boot_option("amd-gpu-disable"))amd_navi10_boot_probe();
     if(boot_memory_ready&&!boot_option("ar9285-disable")){
         if(boot_option("ar9285-probe"))ar9285_probe();
         else ar9285_boot_activate();
