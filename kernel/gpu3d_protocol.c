@@ -76,3 +76,29 @@ int gpu3d_clear_rgba8(uint32_t ctx,uint32_t id,uint32_t surface,unsigned color){
     words[16]=0;words[17]=0;words[18]=0;
     return gpu3d_submit(ctx,words,19);
 }
+
+/* Buffer resources use byte-addressed PIPE_BUFFER/R8_UNORM storage.
+ * Caller owns IDs, backing lifetime, context attachment and serialization. */
+int gpu3d_buffer_create(uint32_t id,uint32_t bytes,int index){
+    if(!bytes)return 0;
+    return gpu3d_resource_create(id,0,64,index?32:16,bytes,1,1,1);
+}
+int gpu3d_buffer_upload(uint32_t ctx,uint32_t id,uint32_t capacity,uint32_t offset,uint32_t bytes){
+    if(!ctx||!id||!capacity||capacity>4096||!bytes||offset>capacity||bytes>capacity-offset||!begin(0x205,ctx))return 0;
+    request[6]=offset;request[7]=0;request[8]=0;
+    request[9]=bytes;request[10]=1;request[11]=1;
+    request[12]=offset;request[13]=0;request[14]=id;request[15]=0;
+    request[16]=0;request[17]=0;
+    return end(18);
+}
+int gpu3d_vertex_bind(uint32_t ctx,uint32_t id,uint32_t stride,uint32_t offset){
+    if(!id||!stride)return 0;
+    uint32_t words[4]={0x30006,stride,offset,id};
+    return gpu3d_submit(ctx,words,4);
+}
+int gpu3d_index_bind(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset){
+    if(!id){uint32_t words[2]={0x1000b,0};return gpu3d_submit(ctx,words,2);}
+    if((size!=1&&size!=2&&size!=4)||offset%size)return 0;
+    uint32_t words[4]={0x3000b,id,size,offset};
+    return gpu3d_submit(ctx,words,4);
+}

@@ -20,4 +20,10 @@ int gpu3d_readback(uint32_t ctx,uint32_t resource,uint32_t width,uint32_t height
 int gpu3d_clear_rgba8(uint32_t ctx,uint32_t resource,uint32_t surface,unsigned color);
 /* Query/copy cached legacy VirGL capset; returns bytes or zero. */
 unsigned gpu3d_get_caps(uint32_t *id,uint32_t *version,void *buffer,unsigned capacity);
+/* Buffer upload uses caller-populated, attached single-page backing.
+ * Capacity must match actual backing; bind offsets must be in resource bounds. */
+int gpu3d_buffer_create(uint32_t id,uint32_t bytes,int index);
+int gpu3d_buffer_upload(uint32_t ctx,uint32_t id,uint32_t capacity,uint32_t offset,uint32_t bytes);
+int gpu3d_vertex_bind(uint32_t ctx,uint32_t id,uint32_t stride,uint32_t offset);
+int gpu3d_index_bind(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset);
 #endif
