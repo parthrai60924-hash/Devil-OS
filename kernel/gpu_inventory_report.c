@@ -9,6 +9,33 @@ static void print_hex64(uint64_t value){
     for(unsigned i=0;i<16;i++)s[i+2]=hex[(value>>(60-4*i))&15u];
     s[18]=0;serial_print(s);
 }
+/* Explicit PCI IDs, not broad ranges. Unknown ASICs remain unbound.
+ * Identity reference: Linux amdgpu_drv.c PCI ID table.
+ * This is pre-initialization only; no ASIC register writes. */
+static const char *amd_asic(const pci_device_t *d){
+    switch(d->device_id){
+        case 0x731f:return "Navi 10 (RDNA)";
+        case 0x734f:return "Navi 14 (RDNA)";
+        case 0x73bf:return "Sienna Cichlid (RDNA 2)";
+        case 0x164c:return "Renoir (GCN APU)";
+        default:return 0;
+    }
+}
+static void amd_preinit(const pci_device_t *d){
+    const char *asic=amd_asic(d);
+    if(!asic){serial_print("AMD preinit: unknown ASIC; skipped\r\n");return;}
+    serial_print("AMD ASIC: ");serial_print(asic);serial_print("\r\n");
+    if(d->header_type!=0){serial_print("AMD preinit: unsupported PCI header\r\n");return;}
+    uint32_t id=pci_config_read32(d,0);
+    if(id!=((uint32_t)d->device_id<<16|d->vendor_id)){
+        serial_print("AMD preinit: PCI identity changed; skipped\r\n");return;
+    }
+    if(!(pci_read_command(d)&2u)){
+        serial_print("AMD preinit: PCI memory decoding disabled; skipped\r\n");return;
+    }
+    serial_print("AMD preinit: identity and PCI memory decode checked; native backend unavailable\r\n");
+}
+
 static void amd_resources(const pci_device_t *d){
     serial_print("AMD PCI revision: ");print_hex64(d->revision);
     serial_print("\r\n");
@@ -43,7 +70,7 @@ void gpu_inventory_report(void){
         char line[PCI_DESCRIPTION_SIZE];pci_format_device(d,line);
         serial_print("GPU inventory: ");serial_print(gpu_vendor_name(v));serial_print(" ");serial_print(line);
         serial_print(" (identity only; no hardware acceleration claim)\r\n");found++;
-        if(v==GPU_AMD)amd_resources(d);
+        if(v==GPU_AMD){amd_resources(d);amd_preinit(d);}
     }
     if(!found)serial_print("GPU inventory: no PCI display controller found.\r\n");
 }
