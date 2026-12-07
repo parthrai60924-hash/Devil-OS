@@ -94,4 +94,13 @@ typedef struct {
  uint32_t vs[5],gs[6],clip[3],sf[19],wm[8];
 } intel_gen6_stage_payloads;
 int intel_gen6_stages_encode(const intel_gen6_stage_payloads *,uint32_t *,unsigned);
+
+/* Assemble base and prepacked stage state and submit synchronously.
+ * Caller must validate payload semantics, shader binaries, URB, binding
+ * tables and all referenced pinned allocations, and perform required
+ * pipeline transition flushes. This is not automatic shader compilation
+ * or proof of successful rendering. Same return codes as render_execute. */
+int intel_gen6_stages_activate(intel_gen6_ring *,
+ const intel_gen6_pipeline_bases *,const intel_gen6_stage_payloads *,
+ volatile uint32_t *,uint32_t,int,int,unsigned);
 #endif
