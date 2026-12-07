@@ -2,13 +2,14 @@
 #include "serial.h"
 #include "mmio.h"
 #include "nvidia_firmware_profile.h"
-/* TU102 SEC2 register aperture, documented by Nouveau tu102_sec2_new.
+/* TU102/GA102/AD102 SEC2 aperture: Nouveau tu102_sec2_new and
+ * ga102_sec2_new (also selected by the AD102 device table).
  * Map only the first Falcon register page, never resize an active BAR.
  * Requires independently reported BAR extent; no hardware register writes. */
-static volatile void *sec2_tu102_map(const pci_device_t *d){
+static volatile void *sec2_gsp_map(const pci_device_t *d){
     const uint64_t offset=0x840000u;
     const unsigned length=4096u;
-    if(d->vendor_id!=0x10de || d->device_id!=0x1e04)return 0;
+    if(d->vendor_id!=0x10de || nvidia_fw_family_for(d->device_id)!=NVIDIA_FW_GSP)return 0;
     uint32_t raw=pci_config_read32(d,0x10);
     if(raw==UINT32_MAX || (raw&7u)!=0)return 0;
     uint64_t base=pci_mmio_bar(d,0);
@@ -34,9 +35,9 @@ void nvidia_preflight_report(const pci_device_t *d){
     if(fw==NVIDIA_FW_GSP)serial_print("NVIDIA firmware: GSP backend required; not loaded\r\n");
     else if(fw==NVIDIA_FW_LEGACY)serial_print("NVIDIA firmware: legacy backend required; not loaded\r\n");
     else serial_print("NVIDIA firmware: unsupported identity\r\n");
-    if(d->device_id==0x1e04){
-        if(sec2_tu102_map(d))serial_print("NVIDIA: TU102 SEC2 Falcon register page mapped; processor not started\r\n");
-        else serial_print("NVIDIA: TU102 SEC2 mapping unavailable (requires verified 32-bit BAR extent)\r\n");
+    if(fw==NVIDIA_FW_GSP){
+        if(sec2_gsp_map(d))serial_print("NVIDIA: SEC2 Falcon register page mapped; processor not started\r\n");
+        else serial_print("NVIDIA: SEC2 mapping unavailable (requires verified 32-bit BAR extent)\r\n");
     }
     serial_print("NVIDIA: PCI preflight passed; native engine remains unbound\r\n");
 }
