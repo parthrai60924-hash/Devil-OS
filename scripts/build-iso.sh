@@ -10,6 +10,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/boot/limine" "$stage/EFI/BOOT"
 cp build/DEVIL.ELF "$stage/boot/"
+if [[ "${DEVIL_WITH_NVIDIA_FIRMWARE:-0}" == 1 ]]; then
+  python3 scripts/fetch-nvidia-firmware.py "$stage/boot/firmware"
+fi
 cp "${DEVIL_BOOT_CONFIG:-boot/limine.conf}" "$stage/boot/limine/limine.conf"
 output="${DEVIL_ISO_OUTPUT:-build/DEVIL-OS.iso}"
 mkdir -p "$(dirname "$output")"

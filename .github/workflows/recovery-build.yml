@@ -18,7 +18,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc curl git xorriso mtools binutils libssl-dev
       - name: Build ISO and restore dependencies
+        env:
+          DEVIL_WITH_NVIDIA_FIRMWARE: "1"
         run: bash scripts/build-iso.sh
+      - name: Check NVIDIA firmware ISO inclusion
+        run: |
+          dest=$(mktemp -d)
+          xorriso -osirrox on -indev build/DEVIL-OS.iso -extract /boot/firmware "$dest/firmware"
+          python3 scripts/check-nvidia-firmware.py "$dest/firmware"
       - name: Test existing software and new components
         run: |
           bash tests/run-dv-tests.sh
