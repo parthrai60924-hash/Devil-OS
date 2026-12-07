@@ -81,3 +81,59 @@ int amd_navi10_group_suspend(void *context){
  }
  return 1;
 }
+
+/* DCN 2.0 HUBP0, segment 2; Linux dcn_2_0_0_offset.h and
+ * dcn_2_0_0_sh_mask.h. Only an owner-validated packed RGB plane. */
+#define P_CONFIG (DCN_BASE+0x05e5u)
+#define P_CONTROL (DCN_BASE+0x05f3u)
+#define P_LOW (DCN_BASE+0x060au)
+#define P_HIGH (DCN_BASE+0x060bu)
+#define P_SURFACE (DCN_BASE+0x061au)
+#define P_FLIP (DCN_BASE+0x061bu)
+#define P_FIELDS 0x77fu
+#define P_BLANK 1u
+#define P_IDLE 2u
+#define P_TTU 0x1000u
+static int plane_valid(amd_navi10_plane *p){
+ return p&&p->regs&&p->bytes>=4ull*(P_FLIP+1);
+}
+int amd_navi10_plane_snapshot(void *context){
+ amd_navi10_plane *p=context;
+ if(!plane_valid(p)||p->saved)return 0;
+ volatile uint32_t *r=p->regs;
+ uint32_t c=r[P_CONFIG],a=r[P_LOW],h=r[P_HIGH],b=r[P_CONTROL];
+ /* Format 8 is ARGB8888; other modes intentionally refused. */
+ if(c==UINT32_MAX||a==UINT32_MAX||h==UINT32_MAX||b==UINT32_MAX||
+    (c&0x7fu)!=8u||(h&~0xffffu)||!(a|h)||
+    r[P_SURFACE]!=0||r[P_FLIP]==UINT32_MAX||
+    (r[P_FLIP]&0x73301u))return 0;
+ p->config=c;p->address_low=a;p->address_high=h;p->control=b;p->saved=1;
+ return 1;
+}
+int amd_navi10_plane_suspend(void *context){
+ amd_navi10_plane *p=context;
+ if(!plane_valid(p))return 0;
+ if(!p->saved&&!amd_navi10_plane_snapshot(p))return 0;
+ volatile uint32_t *r=p->regs;
+ if(r[P_CONTROL]==UINT32_MAX)return 0;
+ update(r+P_CONTROL,P_BLANK|P_TTU,P_BLANK|P_TTU);
+ return wait_bits(r+P_CONTROL,P_IDLE,P_IDLE);
+}
+int amd_navi10_plane_resume(void *context){
+ amd_navi10_plane *p=context;
+ if(!plane_valid(p))return 0;
+ if(!p->saved)return 1;
+ volatile uint32_t *r=p->regs;
+ if(r[P_CONTROL]==UINT32_MAX||r[P_CONFIG]==UINT32_MAX||
+    r[P_HIGH]==UINT32_MAX||r[P_LOW]==UINT32_MAX||
+    r[P_SURFACE]!=0||r[P_FLIP]==UINT32_MAX||(r[P_FLIP]&0x73301u))return 0;
+ if((r[P_CONTROL]&(P_BLANK|P_IDLE))!=(P_BLANK|P_IDLE))return 0;
+ update(r+P_CONFIG,P_FIELDS,p->config);
+ update(r+P_HIGH,0xffffu,p->address_high);
+ r[P_LOW]=p->address_low;(void)r[P_LOW];
+ if((r[P_CONFIG]&P_FIELDS)!=(p->config&P_FIELDS)||
+    (r[P_HIGH]&0xffffu)!=p->address_high||r[P_LOW]!=p->address_low)return 0;
+ update(r+P_CONTROL,P_BLANK|P_TTU,p->control);
+ if(!wait_bits(r+P_CONTROL,P_BLANK|P_TTU,p->control&(P_BLANK|P_TTU)))return 0;
+ p->saved=0;return 1;
+}

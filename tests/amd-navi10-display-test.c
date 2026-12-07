@@ -21,5 +21,15 @@ int main(void){
  regs[0x34c0+0x1b41+0x80]=0;
  g.pipes[1].pipe=0;
  assert(!amd_navi10_group_suspend(&g)&&!g.pending);
+ const unsigned cfg=0x34c0+0x05e5,ctl=0x34c0+0x05f3;
+ const unsigned lo=0x34c0+0x060a,hi=lo+1;
+ amd_navi10_plane p={.regs=regs,.bytes=sizeof regs};
+ regs[cfg]=8;regs[ctl]=2;regs[lo]=0x100000;regs[hi]=1;
+ assert(amd_navi10_plane_snapshot(&p)&&p.saved);
+ assert(amd_navi10_plane_suspend(&p)&&(regs[ctl]&0x1001)==0x1001);
+ regs[cfg]=0;regs[lo]=0;regs[hi]=0;
+ assert(amd_navi10_plane_resume(&p)&&!p.saved);
+ assert(regs[cfg]==8&&regs[lo]==0x100000&&regs[hi]==1&&regs[ctl]==2);
+ regs[cfg]=9;assert(!amd_navi10_plane_snapshot(&p));
  return 0;
 }
