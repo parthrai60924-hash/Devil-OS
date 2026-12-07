@@ -6,7 +6,7 @@
 #define GL_INVALID_ENUM 0x0500u
 #define GL_INVALID_VALUE 0x0501u
 #define GL_INVALID_OPERATION 0x0502u
-typedef struct { soft3d_target *target; uint32_t clear_rgb,error; } devil_gl_context;
+typedef struct { soft3d_target *target; uint32_t clear_rgb,error; const soft3d_vertex *vertices; size_t vertex_count; } devil_gl_context;
 int devil_gl_make_current(devil_gl_context *ctx);
 void glClearColor(float r,float g,float b,float a);
 void glClear(unsigned mask);
@@ -24,4 +24,12 @@ void glFinish(void);
  * This is a DEVIL extension, not the standard glReadPixels ABI. */
 int devil_gl_read_rgb(unsigned x,unsigned y,unsigned w,unsigned h,
                       unsigned char *out,size_t capacity);
+#define GL_TRIANGLES 0x0004u
+#define GL_TRIANGLE_STRIP 0x0005u
+#define GL_TRIANGLE_FAN 0x0006u
+#define GL_UNSIGNED_SHORT 0x1403u
+/* Native pretransformed vertex source; caller retains storage. */
+int devil_gl_vertices(const soft3d_vertex *v,size_t n);
+void glDrawArrays(unsigned mode,int first,int count);
+void glDrawElements(unsigned mode,int count,unsigned type,const void *indices);
 #endif

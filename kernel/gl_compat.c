@@ -46,3 +46,46 @@ int devil_gl_read_rgb(unsigned x,unsigned y,unsigned w,unsigned h,unsigned char 
     }
     return 1;
 }
+
+int devil_gl_vertices(const soft3d_vertex *v,size_t n){
+    if(!current)return 0;
+    if(n>65536 || (!v && n)){error(GL_INVALID_VALUE);return 0;}
+    current->vertices=v;current->vertex_count=n;return 1;
+}
+static int draw_mode(unsigned mode){
+    if(mode==GL_TRIANGLES||mode==GL_TRIANGLE_STRIP||mode==GL_TRIANGLE_FAN)return 1;
+    error(GL_INVALID_ENUM);return 0;
+}
+static unsigned index_at(const unsigned char *p,unsigned first,unsigned i){
+    if(!p)return first+i;
+    uint16_t v=0;
+    unsigned char *q=(unsigned char *)&v;
+    q[0]=p[(size_t)i*2];q[1]=p[(size_t)i*2+1];return v;
+}
+static void draw(unsigned mode,unsigned first,unsigned n,const unsigned char *p){
+    if(n<3)return;
+    if(!current->vertices){error(GL_INVALID_OPERATION);return;}
+    for(unsigned i=0;i<n;i++){
+        unsigned k=index_at(p,first,i);
+        if(k>=current->vertex_count){error(GL_INVALID_OPERATION);return;}
+        const soft3d_vertex *v=current->vertices+k;
+        if(v->x< -8192||v->x>8192||v->y< -8192||v->y>8192||v->z<0||v->z>65535||v->u<0||v->u>65535||v->v<0||v->v>65535){error(GL_INVALID_OPERATION);return;}
+    }
+    for(unsigned i=0;i+2<n;i+=mode==GL_TRIANGLES?3:1){
+        unsigned a=mode==GL_TRIANGLE_FAN?0:i,b=i+1,c=i+2;
+        if(mode==GL_TRIANGLE_STRIP&&(i&1)){unsigned t=a;a=b;b=t;}
+        uint16_t tri[3]={(uint16_t)index_at(p,first,a),(uint16_t)index_at(p,first,b),(uint16_t)index_at(p,first,c)};
+        if(!soft3d_draw(current->target,0,current->vertices,current->vertex_count,tri,3)){error(GL_INVALID_OPERATION);return;}
+    }
+}
+void glDrawArrays(unsigned mode,int first,int count){
+    if(!current||!draw_mode(mode))return;
+    if(first<0||count<0||(unsigned)first>current->vertex_count||(unsigned)count>current->vertex_count-(unsigned)first){error(GL_INVALID_VALUE);return;}
+    draw(mode,(unsigned)first,(unsigned)count,0);
+}
+void glDrawElements(unsigned mode,int count,unsigned type,const void *indices){
+    if(!current||!draw_mode(mode))return;
+    if(type!=GL_UNSIGNED_SHORT){error(GL_INVALID_ENUM);return;}
+    if(count<0||count>196608||(!indices&&count)){error(GL_INVALID_VALUE);return;}
+    draw(mode,0,(unsigned)count,indices);
+}
