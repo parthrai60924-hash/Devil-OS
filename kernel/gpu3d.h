@@ -56,4 +56,20 @@ int gpu3d_draw_arrays(uint32_t ctx,uint32_t mode,uint32_t first,uint32_t count);
  * Caller validates referenced vertices and keeps resources alive. */
 int gpu3d_draw_indexed(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset,
     uint32_t capacity,uint32_t mode,uint32_t first,uint32_t count);
+/* Legacy pipeline state types; payload excludes the object handle.
+ * Caller validates wire fields against host caps, owns resource lifetimes,
+ * and unbinds objects before destruction. */
+enum { GPU3D_STATE_BLEND=1, GPU3D_STATE_RASTERIZER=2,
+       GPU3D_STATE_DEPTH_STENCIL_ALPHA=3, GPU3D_STATE_VERTEX_ELEMENTS=5 };
+int gpu3d_state_create(uint32_t ctx,unsigned type,uint32_t handle,
+                       const uint32_t *payload,unsigned count);
+int gpu3d_state_bind(uint32_t ctx,unsigned type,uint32_t handle);
+int gpu3d_state_destroy(uint32_t ctx,unsigned type,uint32_t handle);
+int gpu3d_surface_create(uint32_t ctx,uint32_t handle,uint32_t resource,
+                         uint32_t format,uint32_t level,uint32_t layers);
+int gpu3d_surface_destroy(uint32_t ctx,uint32_t handle);
+int gpu3d_framebuffer_bind(uint32_t ctx,uint32_t depth,
+                           const uint32_t *colors,unsigned count);
+/* Each triple is stride, byte offset, resource handle. */
+int gpu3d_vertex_buffers_bind(uint32_t ctx,const uint32_t *triples,unsigned count);
 #endif
