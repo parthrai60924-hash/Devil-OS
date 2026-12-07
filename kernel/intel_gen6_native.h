@@ -34,4 +34,18 @@ typedef struct {
 typedef int (*intel_gen6_boot_provider)(const pci_device_t *,intel_gen6_boot_resources *);
 int intel_gen6_boot_register_provider(intel_gen6_boot_provider);
 unsigned intel_gen6_boot_activate(void);
+
+/* Gen6 RCS ring initialization, only for a trusted owner of an already
+ * disabled, idle engine with GT power and forcewake held. The ring is a
+ * dedicated, pre-mapped 4 KiB GGTT page, pinned until engine shutdown.
+ * The CPU mapping must be coherent with GPU DMA. Failure after register
+ * writes requires owner recovery; never release backing on failure. */
+typedef struct {
+ const intel_mmio_window *window;
+ volatile uint32_t *cpu;
+ uint32_t ggtt_address;
+ unsigned started, attempted;
+} intel_gen6_ring;
+int intel_gen6_ring_init(intel_gen6_ring *,int exclusive_idle_owner,
+ int forcewake_held,unsigned poll_limit);
 #endif
