@@ -151,3 +151,24 @@ int gpu3d_draw_triangle(uint32_t ctx){
     uint32_t words[13]={0xc0008,0,3,4,0,1,0,0,0,0,0,2,0};
     return gpu3d_submit(ctx,words,13);
 }
+
+/* Single-level BGRA8 sampler texture, backed by one caller-owned DMA page.
+ * Caller must attach the resource and populate backing before upload.
+ * The caller retains backing until fenced transfer and cleanup complete. */
+static int texture_size(uint32_t w,uint32_t h,uint32_t *bytes){
+    if(!w||!h||w>1024||h>1024||w>1024/h)return 0;
+    *bytes=w*h*4u;return 1;
+}
+int gpu3d_texture_create(uint32_t id,uint32_t w,uint32_t h){
+    uint32_t bytes;
+    if(!id||!texture_size(w,h,&bytes))return 0;
+    return gpu3d_resource_create(id,2,1,8,w,h,1,1);
+}
+int gpu3d_texture_upload(uint32_t ctx,uint32_t id,uint32_t w,uint32_t h,uint32_t capacity){
+    uint32_t bytes;
+    if(!ctx||!id||!texture_size(w,h,&bytes)||capacity<bytes||capacity>4096||!begin(0x205,ctx))return 0;
+    for(unsigned i=6;i<18;i++)request[i]=0;
+    request[9]=w;request[10]=h;request[11]=1;
+    request[14]=id;request[16]=w*4u;request[17]=bytes;
+    return end(18);
+}
