@@ -52,4 +52,8 @@ int gpu3d_sampler_destroy(uint32_t ctx,uint32_t view,uint32_t sampler);
 /* General draw helpers: legacy PIPE primitive modes 0 through 6. */
 int gpu3d_viewport_set(uint32_t ctx,const uint32_t scale[3],const uint32_t translate[3]);
 int gpu3d_draw_arrays(uint32_t ctx,uint32_t mode,uint32_t first,uint32_t count);
+/* Bind and draw 8/16/32-bit indices; capacity is actual buffer size.
+ * Caller validates referenced vertices and keeps resources alive. */
+int gpu3d_draw_indexed(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset,
+    uint32_t capacity,uint32_t mode,uint32_t first,uint32_t count);
 #endif
