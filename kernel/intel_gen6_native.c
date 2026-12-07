@@ -206,3 +206,14 @@ int intel_gen6_stages_encode(const intel_gen6_stage_payloads *s,uint32_t *out,un
  }
  return (int)pos;
 }
+
+int intel_gen6_stages_activate(intel_gen6_ring *r,
+ const intel_gen6_pipeline_bases *bases,const intel_gen6_stage_payloads *stages,
+ volatile uint32_t *fence,uint32_t fence_address,int owner,int awake,unsigned limit){
+ uint32_t words[64];
+ int n=intel_gen6_pipeline_encode(bases,words,64);
+ if(n!=11)return 0;
+ int m=intel_gen6_stages_encode(stages,words+n,64-(unsigned)n);
+ if(m!=46)return 0;
+ return intel_gen6_render_execute(r,words,(unsigned)(n+m),fence,fence_address,owner,awake,limit);
+}
