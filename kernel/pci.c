@@ -231,3 +231,40 @@ uint64_t pci_inactive_mem_bar32_size(const pci_device_t *d,unsigned index){
     if(!size||(size&(size-1u))||((old&~15u)&(size-1u)))return 0;
     return size;
 }
+
+/* Read-only PCI Enhanced Allocation lookup for a 32-bit memory BAR.
+ * Reject malformed lists, disabled entries and unsupported 64-bit layouts.
+ * Unlike BAR sizing, this does not alter a running device. */
+uint64_t pci_active_ea_bar32_size(const pci_device_t *d,unsigned index){
+    if(!d||d->header_type!=0||index>5)return 0;
+    if(!(pci_config_read32(d,4)&(1u<<20)))return 0;
+    unsigned cap=pci_config_read32(d,0x34)&255u;
+    uint64_t result=0;
+    for(unsigned steps=0;cap&&steps<48;steps++){
+        if(cap<0x40||cap>0xfc||(cap&3))return 0;
+        uint32_t head=pci_config_read32(d,cap);
+        if(head==UINT32_MAX)return 0;
+        if((head&255u)==0x14u){
+            unsigned n=(head>>16)&63u,pos=cap+4;
+            for(unsigned k=0;k<n;k++){
+                if(pos>0xf4)return 0;
+                uint32_t ent=pci_config_read32(d,pos);
+                unsigned words=(ent&7u)+1;
+                if(words<3||words>(256-pos)/4)return 0;
+                if((ent>>31)&&((ent>>4)&15u)==index&&((ent>>8)&255u)==0){
+                    uint32_t base=pci_config_read32(d,pos+4);
+                    uint32_t max=pci_config_read32(d,pos+8);
+                    uint32_t bar=pci_config_read32(d,0x10+4*index);
+                    if(words!=3||(base&2u)||(max&2u)||(bar&15u)||
+                       (base&~3u)!=(bar&~15u)||!(bar&~15u)||result)return 0;
+                    result=(uint64_t)(max|3u)+1;
+                    if(result>UINT64_C(0x100000000)-(bar&~15u))return 0;
+                }
+                pos+=words*4;
+            }
+            return result;
+        }
+        cap=(head>>8)&255u;
+    }
+    return 0;
+}

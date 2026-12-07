@@ -7,16 +7,18 @@ void amd_navi10_boot_probe(void){
         uint64_t flags;
         __asm__ volatile("pushfq; popq %0; cli":"=r"(flags)::"memory");
         uint16_t cmd=pci_read_command(d);
-        uint64_t length=pci_inactive_mem_bar32_size(d,5);
+        int active=(cmd&7u)!=0;
+        uint64_t length=active?((cmd&2u)?pci_active_ea_bar32_size(d,5):0):pci_inactive_mem_bar32_size(d,5);
         int ok=0;
         if(length){
             amd_navi10_info info;
-            pci_write_command(d,cmd|2u);
+            if(!active)pci_write_command(d,cmd|2u);
             ok=amd_navi10_probe(d,length,&info);
-            pci_write_command(d,cmd);
+            if(!active)pci_write_command(d,cmd);
         }
         if(flags&(1ull<<9))__asm__ volatile("sti":::"memory");
-        if(!length)serial_print("AMD Navi10: active or unvalidated BAR; native probe skipped\r\n");
+        if(!length)serial_print("AMD Navi10: no verified BAR length; native probe skipped\r\n");
+        else if(active)serial_print(ok?"AMD Navi10: active-device NBIO read passed; existing display retained\r\n":"AMD Navi10: active-device probe failed; existing display retained\r\n");
         else serial_print(ok?"AMD Navi10: NBIO probe passed; graphics engine inactive\r\n":"AMD Navi10: NBIO probe failed; framebuffer fallback\r\n");
     }
 }
