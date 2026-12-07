@@ -47,6 +47,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/intel_mmio.o \
           build/kernel/gpu_inventory_report.o \
           build/kernel/amd_navi10.o \
+          build/kernel/gpu_quiesce.o \
           build/kernel/nvidia_preflight.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \

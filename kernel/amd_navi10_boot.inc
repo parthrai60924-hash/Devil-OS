@@ -1,6 +1,7 @@
 
 #include "serial.h"
 #include "amd_bar_handoff.h"
+#include "gpu_quiesce.h"
 void amd_navi10_boot_probe(void){
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
@@ -14,6 +15,14 @@ void amd_navi10_boot_probe(void){
         if(active&&(cmd&2u)&&!length){
             const char *cmdline=boot_command_line.response?boot_command_line.response->cmdline:0;
             length=amd_bar5_handoff(cmdline,d->bus,d->slot,d->function,pci_config_read32(d,0x24));
+        }
+        if(active&&!length){
+            int result=gpu_quiesce_bar_size(d,5,&length);
+            if(result<0){
+                if(flags&(1ull<<9))__asm__ volatile("sti":::"memory");
+                serial_print("AMD Navi10: GPU restoration failed; further probing aborted\r\n");
+                return;
+            }
         }
         int ok=0;
         if(length){
