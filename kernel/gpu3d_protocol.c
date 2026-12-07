@@ -102,3 +102,35 @@ int gpu3d_index_bind(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset){
     uint32_t words[4]={0x3000b,id,size,offset};
     return gpu3d_submit(ctx,words,4);
 }
+
+/* Legacy VirGL TGSI text shaders; serialized caller, host compiles at draw.
+ * Bounded single-packet upload, no stream output or compute shader. */
+int gpu3d_shader_create(uint32_t ctx,uint32_t id,uint32_t stage,const char *text,unsigned bytes,unsigned tokens){
+    if(!ctx||!id||stage>1||!text||bytes<2||bytes>(GPU3D_MAX_WORDS-6)*4u||!tokens||tokens>4096)return 0;
+    if(text[bytes-1])return 0;
+    for(unsigned i=0;i<bytes-1;i++)if(!text[i])return 0;
+    unsigned n=(bytes+3)/4;
+    static uint32_t words[GPU3D_MAX_WORDS];
+    words[0]=((5+n)<<16)|0x401;
+    words[1]=id;words[2]=stage;words[3]=bytes;words[4]=tokens;words[5]=0;
+    for(unsigned i=0;i<n;i++)words[6+i]=0;
+    for(unsigned i=0;i<bytes;i++)words[6+i/4]|=(uint32_t)(uint8_t)text[i]<<((i%4)*8);
+    return gpu3d_submit(ctx,words,6+n);
+}
+int gpu3d_shader_bind(uint32_t ctx,uint32_t id,uint32_t stage){
+    if(stage>1)return 0;
+    uint32_t words[3]={0x2001f,id,stage};
+    return gpu3d_submit(ctx,words,3);
+}
+int gpu3d_shader_destroy(uint32_t ctx,uint32_t id){
+    if(!id)return 0;
+    uint32_t words[2]={0x10403,id};
+    return gpu3d_submit(ctx,words,2);
+}
+int gpu3d_shader_constants(uint32_t ctx,uint32_t stage,uint32_t slot,const uint32_t *data,unsigned count){
+    if(stage>1||slot!=0||!data||!count||count%4||count>GPU3D_MAX_WORDS-3)return 0;
+    static uint32_t words[GPU3D_MAX_WORDS];
+    words[0]=((count+2)<<16)|12u;words[1]=stage;words[2]=slot;
+    for(unsigned i=0;i<count;i++)words[3+i]=data[i];
+    return gpu3d_submit(ctx,words,count+3);
+}

@@ -26,4 +26,11 @@ int gpu3d_buffer_create(uint32_t id,uint32_t bytes,int index);
 int gpu3d_buffer_upload(uint32_t ctx,uint32_t id,uint32_t capacity,uint32_t offset,uint32_t bytes);
 int gpu3d_vertex_bind(uint32_t ctx,uint32_t id,uint32_t stride,uint32_t offset);
 int gpu3d_index_bind(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset);
+/* TGSI text length includes NUL; stage 0 vertex, 1 fragment.
+ * Caller owns handles and must unbind before destroying. Host execution
+ * requires a configured draw pipeline; successful submission alone is not proof. */
+int gpu3d_shader_create(uint32_t ctx,uint32_t id,uint32_t stage,const char *text,unsigned bytes,unsigned tokens);
+int gpu3d_shader_bind(uint32_t ctx,uint32_t id,uint32_t stage);
+int gpu3d_shader_destroy(uint32_t ctx,uint32_t id);
+int gpu3d_shader_constants(uint32_t ctx,uint32_t stage,uint32_t slot,const uint32_t *data,unsigned count);
 #endif

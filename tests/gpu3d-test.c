@@ -16,7 +16,11 @@ static int mock(const uint32_t *p,unsigned size){
         case 0x205: assert(p[6]==16&&p[9]==32&&p[10]==1&&p[11]==1&&p[12]==16&&p[14]==9);break;
         case 0x206: assert(p[9]==16&&p[10]==16&&p[11]==1&&p[14]==9&&p[16]==64&&p[17]==1024);break;
         case 0x207:
-            if(size==48){assert(p[6]==16);if(p[8]==0x30006)assert(p[9]==16&&p[10]==0&&p[11]==9);else assert(p[8]==0x3000b&&p[9]==9&&p[10]==2&&p[11]==0);}
+            if(p[8]==0x70401){assert(size==64&&p[9]==11&&p[10]==0&&p[11]==8&&p[12]==300&&p[13]==0&&p[14]==0x54524556&&p[15]==0x00444e45);}
+            else if(p[8]==0x2001f){assert(size==44&&p[10]==0&&(p[9]==11||p[9]==0));}
+            else if(p[8]==0x10403){assert(size==40&&p[9]==11);}
+            else if(p[8]==0x6000c){assert(size==60&&p[9]==1&&p[10]==0&&p[11]==1&&p[14]==4);}
+            else if(size==48){assert(p[6]==16);if(p[8]==0x30006)assert(p[9]==16&&p[10]==0&&p[11]==9);else assert(p[8]==0x3000b&&p[9]==9&&p[10]==2&&p[11]==0);}
             else if(size==40){assert(p[8]==0x1000b&&p[9]==0);}
             else if(size==44){assert(p[6]==12&&p[7]==0&&p[8]==1&&p[9]==2&&p[10]==3);}
             else{assert(size==108&&p[6]==76&&p[8]==0x50801&&p[9]==10&&p[10]==9&&p[11]==1&&p[14]==0x30005&&p[18]==0x80007&&p[19]==4&&p[20]==0x3f800000&&p[21]==0&&p[22]==0&&p[23]==0x3f800000);}
@@ -48,6 +52,14 @@ int main(void){
     expect(0x207,1,48);assert(gpu3d_vertex_bind(1,9,16,0));assert(gpu3d_index_bind(1,9,2,0));
     assert(!gpu3d_index_bind(1,9,3,0));assert(!gpu3d_index_bind(1,9,2,1));
     expect(0x207,1,40);assert(gpu3d_index_bind(1,0,0,0));
+    expect(0x207,1,64);assert(gpu3d_shader_create(1,11,0,"VERTEND",8,300));
+    assert(!gpu3d_shader_create(1,11,2,"VERTEND",8,300));
+    assert(!gpu3d_shader_create(1,11,0,"VERTEND",7,300));
+    expect(0x207,1,44);assert(gpu3d_shader_bind(1,11,0));assert(gpu3d_shader_bind(1,0,0));
+    uint32_t constants[]={1,2,3,4};
+    expect(0x207,1,60);assert(gpu3d_shader_constants(1,1,0,constants,4));
+    assert(!gpu3d_shader_constants(1,1,0,constants,3));
+    expect(0x207,1,40);assert(gpu3d_shader_destroy(1,11));
     reply=0;expect(0x200,2,96);assert(!gpu3d_context_create(2));
     gpu3d_protocol_bind(0);assert(!gpu3d_submit(1,words,3));
     puts("GPU3D protocol tests passed (mock transport; no GPU execution)");
