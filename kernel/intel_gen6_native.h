@@ -65,4 +65,13 @@ int intel_gen6_ring_submit(intel_gen6_ring *,const uint32_t *,unsigned,
  * completion, requiring recovery before releasing any pinned resources. */
 int intel_gen6_ring_fence(intel_gen6_ring *,volatile uint32_t *page,
  uint32_t ggtt_address,int exclusive_owner,int forcewake_held,unsigned poll_limit);
+
+/* Execute a trusted, complete Gen6 3D packet stream synchronously.
+ * The owner must establish all pipeline state, validate packets, hold
+ * exclusive RCS ownership and forcewake, and pin every referenced object.
+ * The coherent fence page is dedicated and disjoint from all draw resources.
+ * 1 = fenced, 0 = not submitted, -1 = uncertain (retain resources).
+ * This is a transport for native rendering, not a shader compiler. */
+int intel_gen6_render_execute(intel_gen6_ring *,const uint32_t *,unsigned,
+ volatile uint32_t *,uint32_t,int,int,unsigned);
 #endif
