@@ -33,4 +33,7 @@ int gpu3d_shader_create(uint32_t ctx,uint32_t id,uint32_t stage,const char *text
 int gpu3d_shader_bind(uint32_t ctx,uint32_t id,uint32_t stage);
 int gpu3d_shader_destroy(uint32_t ctx,uint32_t id);
 int gpu3d_shader_constants(uint32_t ctx,uint32_t stage,uint32_t slot,const uint32_t *data,unsigned count);
+/* Fixed 16x16 non-indexed triangle pipeline. */
+int gpu3d_triangle_state(uint32_t ctx,uint32_t base,uint32_t vertex);
+int gpu3d_draw_triangle(uint32_t ctx);
 #endif

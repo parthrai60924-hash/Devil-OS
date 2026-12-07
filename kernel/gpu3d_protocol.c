@@ -134,3 +134,20 @@ int gpu3d_shader_constants(uint32_t ctx,uint32_t stage,uint32_t slot,const uint3
     for(unsigned i=0;i<count;i++)words[3+i]=data[i];
     return gpu3d_submit(ctx,words,count+3);
 }
+
+/* Minimal fixed-state triangle pipeline for a 16x16 render target.
+ * State object IDs must be unused in this context. Positions are float4. */
+int gpu3d_triangle_state(uint32_t ctx,uint32_t base,uint32_t vertex){
+    if(!base||base>UINT32_MAX-3||!vertex)return 0;
+    uint32_t blend[12]={0xb0101,base,0,0,0x78000000};
+    uint32_t raster[10]={0x90201,base+1,0x60000002,0x3f800000,0,0,0x3f800000,0,0,0};
+    uint32_t dsa[6]={0x50301,base+2,0,0,0,0};
+    uint32_t ve[6]={0x50501,base+3,0,0,0,31};
+    uint32_t bind[]={0x10102,base,0x10202,base+1,0x10302,base+2,0x10502,base+3};
+    uint32_t viewport[]={0x70004,0,0x41000000,0x41000000,0x3f000000,0x41000000,0x41000000,0x3f000000};
+    return gpu3d_submit(ctx,blend,12)&&gpu3d_submit(ctx,raster,10)&&gpu3d_submit(ctx,dsa,6)&&gpu3d_submit(ctx,ve,6)&&gpu3d_submit(ctx,bind,8)&&gpu3d_submit(ctx,viewport,8)&&gpu3d_vertex_bind(ctx,vertex,16,0)&&gpu3d_index_bind(ctx,0,0,0);
+}
+int gpu3d_draw_triangle(uint32_t ctx){
+    uint32_t words[13]={0xc0008,0,3,4,0,1,0,0,0,0,0,2,0};
+    return gpu3d_submit(ctx,words,13);
+}

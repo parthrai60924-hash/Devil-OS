@@ -23,7 +23,7 @@ static unsigned width,height;
 static unsigned short last;
 static uint32_t fence_id;
 static unsigned response_bytes, virgl_capset, virgl_version;
-static int virgl_caps_ready;
+static int virgl_caps_ready,virgl_shader_verified;
 static int transport_ready,live,failed,shown,virgl,virgl_ready,virgl_pixels;
 static int gpu3d_exchange_shared(const uint32_t *request,unsigned bytes);
 static const pci_device_t *dev;
@@ -226,6 +226,42 @@ unsigned gpu3d_get_caps(uint32_t *id,uint32_t *version,void *buffer,unsigned cap
     for(unsigned i=0;i<cap_payload_size;i++)((uint8_t *)buffer)[i]=cap_payload[i];
     return cap_payload_size;
 }
+/* Exercise host shader execution, not just successful command replies.
+ * Run in a dedicated context; destroy it before releasing backing pages. */
+static int gpu3d_shader_test(void){
+    static const char vs[]="VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nMOV OUT[0], IN[0]\nEND\n";
+    static const char fs[]="FRAG\nDCL OUT[0], COLOR\nIMM[0] FLT32 {0.0, 1.0, 0.0, 1.0}\nMOV OUT[0], IMM[0]\nEND\n";
+    static const uint32_t positions[]={0xbf000000,0xbf000000,0,0x3f800000,0x3f000000,0xbf000000,0,0x3f800000,0,0x3f000000,0,0x3f800000};
+    const unsigned ctx=3,rt=3,vb=4;
+    uint64_t p=pmm_alloc_page(),q=pmm_alloc_page();
+    if(!p||!q){if(p)pmm_free_page(p);if(q)pmm_free_page(q);return 0;}
+    volatile uint32_t *pixels=(volatile uint32_t *)(memory_get_hhdm_offset()+p);
+    volatile uint32_t *vertices=(volatile uint32_t *)(memory_get_hhdm_offset()+q);
+    int context=0,r=0,b=0,ra=0,ba=0,ok=0,clean=1;
+    for(unsigned i=0;i<256;i++)pixels[i]=0x12345678;
+    for(unsigned i=0;i<12;i++)vertices[i]=positions[i];
+    fence();
+    if(!(context=gpu3d_context_create(ctx)))goto done;
+    if(!(r=gpu3d_resource_create(rt,2,1,2,16,16,1,1)))goto done;
+    if(!(b=gpu3d_buffer_create(vb,48,0)))goto done;
+    if(!(ra=gpu3d_backing_attach(rt,p,1024)))goto done;
+    if(!(ba=gpu3d_backing_attach(vb,q,48)))goto done;
+    if(!gpu3d_resource_attach(ctx,rt)||!gpu3d_resource_attach(ctx,vb))goto done;
+    if(!gpu3d_buffer_upload(ctx,vb,48,0,48)||!gpu3d_clear_rgba8(ctx,rt,20,9))goto done;
+    if(!gpu3d_shader_create(ctx,21,0,vs,sizeof(vs),300)||!gpu3d_shader_create(ctx,22,1,fs,sizeof(fs),300))goto done;
+    if(!gpu3d_shader_bind(ctx,21,0)||!gpu3d_shader_bind(ctx,22,1)||!gpu3d_triangle_state(ctx,30,vb)||!gpu3d_draw_triangle(ctx))goto done;
+    if(!gpu3d_readback(ctx,rt,16,16))goto done;
+    fence();
+    if(pixels[8*16+8]==0xff00ff00u&&pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u)ok=1;
+done:
+    if(context&&!gpu3d_context_destroy(ctx))clean=0;
+    if(ra&&!gpu3d_backing_detach(rt))clean=0;
+    if(ba&&!gpu3d_backing_detach(vb))clean=0;
+    if(r&&!gpu3d_resource_unref(rt))clean=0;
+    if(b&&!gpu3d_resource_unref(vb))clean=0;
+    if(clean&&!failed){pmm_free_page(p);pmm_free_page(q);}
+    return ok&&clean&&!failed;
+}
 static int gpu3d_pixel_test(void){
     const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
     uint64_t phys=pmm_alloc_page();if(!phys)return 0;
@@ -267,10 +303,15 @@ int gpu3d_init(void){
     if(!gpu3d_pixel_test()){
         gpu3d_protocol_bind(0);return 0;
     }
+    virgl_shader_verified=gpu3d_shader_test();
+    if(virgl_shader_verified)gpu_error("VirGL shader triangle pixels verified");
+    else gpu_error("VirGL shader triangle verification failed");
+    if(failed)return 0;
     virgl_ready=1;virgl_pixels=1;serial_print("GPU3D: VirGL render-target clear and pixel readback verified.\r\n");return 1;
 }
 const char *gpu3d_status(void){
     if(failed)return "GPU transport failed";
+    if(virgl_ready&&virgl_shader_verified)return "VirGL shader triangle readback verified";
     if(virgl_ready&&virgl_pixels)return virgl_caps_ready&&virgl_capset&&virgl_version?"VirGL caps received; clear/readback verified; shaders unverified":"VirGL clear/readback verified; caps or shaders unverified";
     return virgl?"VirGL offered; context unverified":"VirGL unavailable";
 }
