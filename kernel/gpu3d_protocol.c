@@ -229,3 +229,55 @@ int gpu3d_draw_indexed(uint32_t ctx,uint32_t id,uint32_t size,uint32_t offset,
     uint32_t words[13]={0xc0008,first,count,mode,1,1,0,0,0,0,0,UINT32_MAX,0};
     return gpu3d_submit(ctx,words,13);
 }
+
+/* Legacy VirGL wire-encoded pipeline objects. Caller checks host caps,
+ * owns handles and validates payload fields and resource lifetimes. */
+static int pipeline_type(unsigned type){
+    return type==1||type==2||type==3||type==5;
+}
+int gpu3d_state_create(uint32_t ctx,unsigned type,uint32_t handle,
+                       const uint32_t *payload,unsigned count){
+    if(!ctx||!handle||!payload||!pipeline_type(type))return 0;
+    if((type==1&&count!=10)||(type==2&&count!=8)||
+       (type==3&&count!=4)||(type==5&&(!count||count%4||count>128)))return 0;
+    uint32_t words[130];
+    words[0]=((count+1u)<<16)|(type<<8)|1u;
+    words[1]=handle;
+    for(unsigned i=0;i<count;i++)words[i+2]=payload[i];
+    return gpu3d_submit(ctx,words,count+2);
+}
+int gpu3d_state_bind(uint32_t ctx,unsigned type,uint32_t handle){
+    if(!ctx||!pipeline_type(type))return 0;
+    uint32_t words[]={0x10000u|(type<<8)|2u,handle};
+    return gpu3d_submit(ctx,words,2);
+}
+int gpu3d_state_destroy(uint32_t ctx,unsigned type,uint32_t handle){
+    if(!ctx||!handle||!pipeline_type(type))return 0;
+    uint32_t words[]={0x10000u|(type<<8)|3u,handle};
+    return gpu3d_submit(ctx,words,2);
+}
+int gpu3d_surface_create(uint32_t ctx,uint32_t handle,uint32_t resource,
+                         uint32_t format,uint32_t level,uint32_t layers){
+    if(!ctx||!handle||!resource||!format)return 0;
+    uint32_t words[]={0x50801,handle,resource,format,level,layers};
+    return gpu3d_submit(ctx,words,6);
+}
+int gpu3d_surface_destroy(uint32_t ctx,uint32_t handle){
+    if(!ctx||!handle)return 0;
+    uint32_t words[]={0x10803,handle};
+    return gpu3d_submit(ctx,words,2);
+}
+int gpu3d_framebuffer_bind(uint32_t ctx,uint32_t depth,
+                           const uint32_t *colors,unsigned count){
+    if(!ctx||count>8||(count&&!colors))return 0;
+    uint32_t words[11];
+    words[0]=((count+2u)<<16)|5u;words[1]=count;words[2]=depth;
+    for(unsigned i=0;i<count;i++)words[i+3]=colors[i];
+    return gpu3d_submit(ctx,words,count+3);
+}
+int gpu3d_vertex_buffers_bind(uint32_t ctx,const uint32_t *triples,unsigned count){
+    if(!ctx||!triples||!count||count>32)return 0;
+    uint32_t words[97];words[0]=((count*3u)<<16)|6u;
+    for(unsigned i=0;i<count*3u;i++)words[i+1]=triples[i];
+    return gpu3d_submit(ctx,words,count*3u+1);
+}
