@@ -1,0 +1,42 @@
+#ifndef DEVIL_AMD_NAVI10_ENGINE_H
+#define DEVIL_AMD_NAVI10_ENGINE_H
+#include "amd_navi10.h"
+#include "amd_navi10_memory.h"
+#include "amd_navi10_ring.h"
+#include "amd_navi10_ucode.h"
+/* Boot-only serialized owner. Claim is independent of PCI enumeration and
+ * must not disturb the console, firmware-owned devices or other engines.
+ * Resources are pinned and nonoverlapping in CPU and GPU address spaces.
+ * Stage callbacks: 1 complete, 0 refused, negative uncertain.
+ * Any failure after a successful claim retains resources, no auto retry.
+ * The owner must supply real power/GMC/VMID0/ring/CP operations. */
+typedef struct {
+ amd_navi10_memory_resources memory;
+ amd_navi10_ucode_io ucode;
+ amd_navi10_ucode_image images[AMD_UCODE_COUNT];
+ volatile uint32_t *ring_cpu,*fence_cpu;
+ uint64_t ring_va,fence_va;
+ unsigned ring_dwords,ring_align;
+ void *cookie;
+ int (*prepare_vm)(void *);
+ int (*program_ring)(void *,uint64_t,unsigned);
+ int (*start_cp)(void *);
+ int (*read_rptr)(void *,uint32_t *);
+ int (*commit_wptr)(void *,uint32_t);
+ int (*sync_fence)(void *,int);
+ void (*delay_us)(void *,unsigned);
+} amd_navi10_engine_resources;
+enum { AMD_ENGINE_EMPTY, AMD_ENGINE_CLAIMED, AMD_ENGINE_VM, AMD_ENGINE_UCODE,
+ AMD_ENGINE_RING, AMD_ENGINE_CP, AMD_ENGINE_FENCED, AMD_ENGINE_READY, AMD_ENGINE_FAULT };
+typedef struct {
+ unsigned state;
+ amd_navi10_engine_resources resources;
+ amd_navi10_ring ring;
+ amd_navi10_memory adapter;
+ struct gpu_native native;
+} amd_navi10_engine;
+typedef int (*amd_navi10_engine_provider)(const pci_device_t *,const amd_navi10_info *,amd_navi10_engine_resources *);
+int amd_navi10_engine_start(amd_navi10_engine *,const pci_device_t *,const amd_navi10_engine_resources *);
+int amd_navi10_engine_install_provider(amd_navi10_engine_provider);
+int amd_navi10_engine_boot_activate(const pci_device_t *,const amd_navi10_info *);
+#endif

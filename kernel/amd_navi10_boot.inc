@@ -2,6 +2,7 @@
 #include "serial.h"
 #include "amd_bar_handoff.h"
 #include "gpu_quiesce.h"
+#include "amd_navi10_engine.h"
 void amd_navi10_boot_probe(void){
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
@@ -25,13 +26,18 @@ void amd_navi10_boot_probe(void){
             }
         }
         int ok=0;
+        amd_navi10_info info={0};
         if(length){
-            amd_navi10_info info;
             if(!active)pci_write_command(d,cmd|2u);
             ok=amd_navi10_probe(d,length,&info);
             if(!active)pci_write_command(d,cmd);
         }
         if(flags&(1ull<<9))__asm__ volatile("sti":::"memory");
+        if(ok){
+            int native=amd_navi10_engine_boot_activate(d,&info);
+            if(native==1){serial_print("AMD Navi10: native engine fence verified and backend registered\r\n");continue;}
+            if(native<0){serial_print("AMD Navi10: native engine initialization fault; resources retained\r\n");return;}
+        }
         if(!length)serial_print("AMD Navi10: no verified BAR length; native probe skipped\r\n");
         else if(active)serial_print(ok?"AMD Navi10: active-device NBIO read passed; existing display retained\r\n":"AMD Navi10: active-device probe failed; existing display retained\r\n");
         else serial_print(ok?"AMD Navi10: NBIO probe passed; graphics engine inactive\r\n":"AMD Navi10: NBIO probe failed; framebuffer fallback\r\n");

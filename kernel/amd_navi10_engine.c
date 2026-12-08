@@ -1,0 +1,84 @@
+#include "amd_navi10_engine.h"
+#define VA_LIMIT (1ULL<<48)
+static int range(uint64_t start,uint64_t bytes){
+ return start&&bytes&&start<VA_LIMIT&&bytes<=VA_LIMIT-start;
+}
+static int separate(uint64_t a,uint64_t na,uint64_t b,uint64_t nb){
+ return a+na<=b||b+nb<=a;
+}
+static int check(const amd_navi10_engine_resources *r){
+ if(!r||!r->ring_cpu||!r->fence_cpu||!r->prepare_vm||!r->program_ring||
+ !r->start_cp||!r->read_rptr||!r->commit_wptr||!r->sync_fence||!r->delay_us||
+ !r->ucode.authorize||!r->ucode.verify||!r->ucode.sync||!r->ucode.delay_us||
+ !r->memory.ptes||!r->memory.vram||!r->memory.shadow||!r->memory.context||
+ !r->memory.invalidate||!r->memory.sync||!r->memory.run||
+ r->ring_dwords<64||r->ring_dwords>(1u<<20)||(r->ring_dwords&(r->ring_dwords-1))||
+ !r->ring_align||(r->ring_align&(r->ring_align-1))||r->ring_align>r->ring_dwords/4||
+ ((uintptr_t)r->ring_cpu&255u)||((uintptr_t)r->fence_cpu&3u)||
+ (r->ring_va&255u)||(r->fence_va&3u))return 0;
+ uint64_t bytes=(uint64_t)r->ring_dwords*4;
+ if(!range(r->ring_va,bytes)||!range(r->fence_va,4)||
+ !range(r->memory.va_base,r->memory.shadow_size)||
+ !separate(r->ring_va,bytes,r->fence_va,4)||
+ !separate(r->ring_va,bytes,r->memory.va_base,r->memory.shadow_size)||
+ !separate(r->fence_va,4,r->memory.va_base,r->memory.shadow_size))return 0;
+ for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
+  const amd_navi10_ucode_image *im=&r->images[i];
+  if(!range(im->gpu_va,im->pinned_bytes)||
+   !separate(im->gpu_va,im->pinned_bytes,r->ring_va,bytes)||
+   !separate(im->gpu_va,im->pinned_bytes,r->fence_va,4)||
+   !separate(im->gpu_va,im->pinned_bytes,r->memory.va_base,r->memory.shadow_size))return 0;
+ }
+ return 1;
+}
+static int fault(amd_navi10_engine *e){e->state=AMD_ENGINE_FAULT;return -1;}
+int amd_navi10_engine_start(amd_navi10_engine *e,const pci_device_t *d,const amd_navi10_engine_resources *r){
+ if(!e||e->state||!d||d->vendor_id!=0x1002||d->device_id!=0x731f||
+ d->class_code!=3||!check(r))return 0;
+ e->resources=*r;r=&e->resources;e->state=AMD_ENGINE_CLAIMED;
+ if(r->prepare_vm(r->cookie)!=1)return fault(e);
+ e->state=AMD_ENGINE_VM;
+ if(amd_navi10_load_ucode(&r->ucode,r->images)!=1)return fault(e);
+ e->state=AMD_ENGINE_UCODE;
+ /* Type-2 NOP padding while hardware is still halted. */
+ for(unsigned i=0;i<r->ring_dwords;i++)r->ring_cpu[i]=0x80000000u;
+ *r->fence_cpu=0;__sync_synchronize();
+ if(r->sync_fence(r->cookie,0)!=1||
+ !amd_navi10_ring_init(&e->ring,r->ring_cpu,r->ring_dwords,r->ring_align,
+ r->cookie,r->read_rptr,r->commit_wptr)||
+ r->program_ring(r->cookie,r->ring_va,r->ring_dwords)!=1)return fault(e);
+ e->state=AMD_ENGINE_RING;
+ if(r->start_cp(r->cookie)!=1)return fault(e);
+ e->state=AMD_ENGINE_CP;
+ /* Registration requires actual GPU writeback, not just an MMIO read. */
+ const uint32_t marker=0xa10f3e91u;
+ if(!amd_navi10_ring_write_fence(&e->ring,r->fence_va,marker)||
+ !amd_navi10_ring_commit(&e->ring))return fault(e);
+ unsigned done=0;
+ for(unsigned i=0;i<50000;i++){
+  if(r->sync_fence(r->cookie,1)!=1)return fault(e);
+  if(*r->fence_cpu==marker){done=1;break;}
+  r->delay_us(r->cookie,1);
+ }
+ if(!done)return fault(e);
+ e->state=AMD_ENGINE_FENCED;
+ if(!amd_navi10_memory_bind(&e->adapter,&e->native,d,&r->memory))return fault(e);
+ e->state=AMD_ENGINE_READY;return 1;
+}
+static amd_navi10_engine_provider provider;
+static amd_navi10_engine boot_engine;
+int amd_navi10_engine_install_provider(amd_navi10_engine_provider p){
+ if(!p||provider||boot_engine.state)return 0;
+ provider=p;return 1;
+}
+int amd_navi10_engine_boot_activate(const pci_device_t *d,const amd_navi10_info *info){
+ if(!provider||boot_engine.state||!d||!info||!info->register_base||!info->vram_mib||
+ d->vendor_id!=0x1002||d->device_id!=0x731f||d->class_code!=3)return 0;
+ amd_navi10_engine_resources r={0};
+ int rc=provider(d,info,&r);
+ if(rc<0){boot_engine.resources=r;return fault(&boot_engine);}
+ if(rc!=1)return 0;
+ rc=amd_navi10_engine_start(&boot_engine,d,&r);
+ if(rc==0){boot_engine.resources=r;return fault(&boot_engine);}
+ return rc;
+}

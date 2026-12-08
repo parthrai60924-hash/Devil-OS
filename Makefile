@@ -63,6 +63,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/amd_navi10_ring.o \
           build/kernel/amd_navi10_ucode.o \
           build/kernel/amd_navi10_memory.o \
+          build/kernel/amd_navi10_engine.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \
