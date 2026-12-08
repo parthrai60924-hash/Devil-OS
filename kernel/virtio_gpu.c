@@ -379,7 +379,7 @@ static int gpu3d_texture_test(void){
     if(!gpu3d_readback(ctx,rt,16,16)){tex_fail(16);goto done;}
     fence();
     {
-        uint32_t a=pixels[6*16+6],b=pixels[10*16+6],c=pixels[6*16+10],d=pixels[10*16+10];
+        uint32_t a=pixels[6*16+6],b=pixels[6*16+10],c=pixels[10*16+6],d=pixels[10*16+10]; /* y*16+x */
         /* Orientation-agnostic: left column holds t00/t01 and right t10/t11,
          * consistently flipped or not. Background stays the clear color. */
         int upright=(a==texels[0]&&b==texels[1]&&c==texels[2]&&d==texels[3]);
