@@ -28,17 +28,18 @@ int amd_navi10_owner_claim(const pci_device_t *d,const amd_navi10_info *info,amd
  if(attested<0){*out=handoff.resources;claimed=1;return -1;}
  if(attested!=1)return 0;
  *out=handoff.resources;
+ claimed=1;
  if(handoff.policy==AMD_OWNER_DIRECT){
   amd_navi10_fw_blob blobs[AMD_UCODE_COUNT];
-  if(!amd_navi10_fw_copy_verified(blobs)||!(pci_read_command(d)&2u))return 0;
+  if(!amd_navi10_fw_copy_verified(blobs)||!(pci_read_command(d)&2u))return -1;
   /* Native BAR mapping, never accept caller's mock register transport. */
-  if(out->ucode.read||out->ucode.write)return 0;
+  if(out->ucode.read||out->ucode.write)return -1;
   for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
    out->images[i].blob=blobs[i].data;out->images[i].blob_bytes=blobs[i].bytes;
-   if(!out->images[i].pinned_cpu||out->images[i].pinned_bytes<blobs[i].bytes)return 0;
+   if(!out->images[i].pinned_cpu||out->images[i].pinned_bytes<blobs[i].bytes)return -1;
   }
   out->ucode.bar5=mmio_map_boot_window(handoff.bar5_base,(unsigned)handoff.bar5_bytes);
-  if(!out->ucode.bar5)return 0;
+  if(!out->ucode.bar5)return -1;
   out->ucode.bar_bytes=handoff.bar5_bytes;
  }
  claimed=1;

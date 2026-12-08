@@ -289,3 +289,7 @@ echo "Navi10 GPUVM system DMA leaf mapping tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-psp-test.c kernel/amd_navi10_psp.c -o "$tmp/amd-navi10-psp-test"
 "$tmp/amd-navi10-psp-test"
 echo "Navi10 PSP GPCOM firmware transport mock tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-gfxhub-test.c kernel/amd_navi10_gfxhub.c -o "$tmp/amd-navi10-gfxhub-test"
+"$tmp/amd-navi10-gfxhub-test"
+echo "Navi10 GFXHUB VMID0 root register tests passed."
