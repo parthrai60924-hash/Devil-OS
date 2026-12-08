@@ -14,4 +14,6 @@ int amd_navi10_fw_dispatch(amd_navi10_fw_claim,const pci_device_t *,
     const amd_navi10_info *,const amd_navi10_fw_blob [AMD_UCODE_COUNT]);
 /* Immutable firmware from the optional pinned upstream build. */
 const amd_navi10_fw_blob *amd_navi10_fw_embedded(void);
+/* Copy the verified embedded bundle descriptors (no hardware access). */
+int amd_navi10_fw_embedded(amd_navi10_fw_blob [AMD_UCODE_COUNT]);
 #endif

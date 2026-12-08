@@ -25,6 +25,9 @@ typedef struct {
  int (*commit_wptr)(void *,uint32_t);
  int (*sync_fence)(void *,int);
  void (*delay_us)(void *,unsigned);
+ /* Optional PSP path: owner must perform authenticated firmware loading and
+  * confirm readiness with CP halted; never fall back to direct on failure. */
+ int (*psp_load)(void *);
 } amd_navi10_engine_resources;
 enum { AMD_ENGINE_EMPTY, AMD_ENGINE_CLAIMED, AMD_ENGINE_VM, AMD_ENGINE_UCODE,
  AMD_ENGINE_RING, AMD_ENGINE_CP, AMD_ENGINE_FENCED, AMD_ENGINE_READY, AMD_ENGINE_FAULT };

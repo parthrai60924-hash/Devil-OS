@@ -277,3 +277,7 @@ echo "Navi10 boot firmware dispatch checks passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-provider-test.c kernel/amd_navi10_provider.c kernel/wifi_sha256.c kernel/wifi_crypto.c -o "$tmp/amd-navi10-provider-test"
 "$tmp/amd-navi10-provider-test"
 echo "Navi10 pinned resource provider tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-owner-test.c kernel/amd_navi10_owner.c -o "$tmp/amd-navi10-owner-test"
+"$tmp/amd-navi10-owner-test"
+echo "Navi10 trusted owner handoff and policy tests passed."

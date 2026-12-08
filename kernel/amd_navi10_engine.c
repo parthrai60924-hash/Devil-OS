@@ -9,7 +9,7 @@ static int separate(uint64_t a,uint64_t na,uint64_t b,uint64_t nb){
 static int check(const amd_navi10_engine_resources *r){
  if(!r||!r->ring_cpu||!r->fence_cpu||!r->prepare_vm||!r->program_ring||
  !r->start_cp||!r->read_rptr||!r->commit_wptr||!r->sync_fence||!r->delay_us||
- !r->ucode.authorize||!r->ucode.verify||!r->ucode.sync||!r->ucode.delay_us||
+ (!r->psp_load&&(!r->ucode.authorize||!r->ucode.verify||!r->ucode.sync||!r->ucode.delay_us))||
  !r->memory.ptes||!r->memory.vram||!r->memory.shadow||!r->memory.context||
  !r->memory.invalidate||!r->memory.sync||!r->memory.run||
  r->ring_dwords<64||r->ring_dwords>(1u<<20)||(r->ring_dwords&(r->ring_dwords-1))||
@@ -22,7 +22,7 @@ static int check(const amd_navi10_engine_resources *r){
  !separate(r->ring_va,bytes,r->fence_va,4)||
  !separate(r->ring_va,bytes,r->memory.va_base,r->memory.shadow_size)||
  !separate(r->fence_va,4,r->memory.va_base,r->memory.shadow_size))return 0;
- for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
+ if(!r->psp_load)for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
   const amd_navi10_ucode_image *im=&r->images[i];
   if(!range(im->gpu_va,im->pinned_bytes)||
    !separate(im->gpu_va,im->pinned_bytes,r->ring_va,bytes)||
@@ -38,7 +38,7 @@ int amd_navi10_engine_start(amd_navi10_engine *e,const pci_device_t *d,const amd
  e->resources=*r;r=&e->resources;e->state=AMD_ENGINE_CLAIMED;
  if(r->prepare_vm(r->cookie)!=1)return fault(e);
  e->state=AMD_ENGINE_VM;
- if(amd_navi10_load_ucode(&r->ucode,r->images)!=1)return fault(e);
+ if((r->psp_load?r->psp_load(r->cookie):amd_navi10_load_ucode(&r->ucode,r->images))!=1)return fault(e);
  e->state=AMD_ENGINE_UCODE;
  /* Type-2 NOP padding while hardware is still halted. */
  for(unsigned i=0;i<r->ring_dwords;i++)r->ring_cpu[i]=0x80000000u;

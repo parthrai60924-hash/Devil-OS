@@ -4,8 +4,10 @@
 #include "gpu_quiesce.h"
 #include "amd_navi10_fw_boot.h"
 #include "amd_navi10_engine.h"
+#include "amd_navi10_owner.h"
 #include "amd_navi10_provider.h"
 void amd_navi10_boot_probe(void){
+    (void)amd_navi10_owner_install();
     (void)amd_navi10_provider_install();
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
@@ -43,9 +45,9 @@ void amd_navi10_boot_probe(void){
         }
         if(ok){
             int fw=amd_navi10_fw_boot(d,&info);
-            if(fw<0){serial_print("AMD Navi10: firmware upload uncertain; owner recovery required\\r\\n");return;}
-            if(fw==1)serial_print("AMD Navi10: CP firmware programmed; CP halted\\r\\n");
-            else serial_print("AMD Navi10: firmware or trusted engine owner unavailable\\r\\n");
+            if(fw<0){serial_print("AMD Navi10: firmware upload uncertain; owner recovery required\r\n");return;}
+            if(fw==1)serial_print("AMD Navi10: CP firmware programmed; CP halted\r\n");
+            else serial_print("AMD Navi10: firmware or trusted engine owner unavailable\r\n");
         }
         if(!length)serial_print("AMD Navi10: no verified BAR length; native probe skipped\r\n");
         else if(active)serial_print(ok?"AMD Navi10: active-device NBIO read passed; existing display retained\r\n":"AMD Navi10: active-device probe failed; existing display retained\r\n");

@@ -48,3 +48,20 @@ const amd_navi10_fw_blob *amd_navi10_fw_embedded(void){
  return 0;
 #endif
 }
+
+int amd_navi10_fw_embedded(amd_navi10_fw_blob out[AMD_UCODE_COUNT]){
+#ifdef DEVIL_EMBED_AMD_FW
+ if(!out)return 0;
+ for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
+  const amd_navi10_fw_blob *b=&amd_embedded_fw[i];
+  if(!b->data||!b->sha256||b->bytes<44||b->bytes>16u*1024u*1024u)return 0;
+  uint8_t digest[32],diff=0;wifi_sha256(b->data,b->bytes,digest);
+  for(unsigned j=0;j<32;j++)diff|=digest[j]^b->sha256[j];
+  if(diff)return 0;
+ }
+ for(unsigned i=0;i<AMD_UCODE_COUNT;i++)out[i]=amd_embedded_fw[i];
+ return 1;
+#else
+ (void)out;return 0;
+#endif
+}
