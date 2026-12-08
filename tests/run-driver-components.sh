@@ -263,3 +263,7 @@ echo "amd-navi10 PM4 ring mock tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-memory-test.c kernel/amd_navi10_memory.c kernel/gpu_native.c kernel/gpu_mm.c -o "$tmp/amd-navi10-memory-test"
 "$tmp/amd-navi10-memory-test"
 echo "amd-navi10 native GPUVM memory adapter tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-ucode-test.c kernel/amd_navi10_ucode.c -o "$tmp/amd-navi10-ucode-test"
+"$tmp/amd-navi10-ucode-test"
+echo "Navi10 direct CP microcode register mock test passed."

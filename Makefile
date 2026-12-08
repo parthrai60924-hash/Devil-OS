@@ -61,6 +61,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/nvidia_fw_auth.o \
           build/kernel/nvidia_falcon.o \
           build/kernel/amd_navi10_ring.o \
+          build/kernel/amd_navi10_ucode.o \
           build/kernel/amd_navi10_memory.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
