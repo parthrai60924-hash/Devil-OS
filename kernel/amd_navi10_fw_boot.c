@@ -40,3 +40,11 @@ int amd_navi10_fw_boot(const pci_device_t *d,const amd_navi10_info *info){
     return 0;
 #endif
 }
+
+const amd_navi10_fw_blob *amd_navi10_fw_embedded(void){
+#ifdef DEVIL_EMBED_AMD_FW
+ return amd_embedded_fw;
+#else
+ return 0;
+#endif
+}

@@ -4,7 +4,9 @@
 #include "gpu_quiesce.h"
 #include "amd_navi10_fw_boot.h"
 #include "amd_navi10_engine.h"
+#include "amd_navi10_provider.h"
 void amd_navi10_boot_probe(void){
+    (void)amd_navi10_provider_install();
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
         if(!d||d->vendor_id!=0x1002||d->device_id!=0x731f||d->class_code!=3)continue;

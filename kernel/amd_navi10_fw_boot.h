@@ -12,4 +12,6 @@ int amd_navi10_fw_register_owner(amd_navi10_fw_claim);
 int amd_navi10_fw_boot(const pci_device_t *,const amd_navi10_info *);
 int amd_navi10_fw_dispatch(amd_navi10_fw_claim,const pci_device_t *,
     const amd_navi10_info *,const amd_navi10_fw_blob [AMD_UCODE_COUNT]);
+/* Immutable firmware from the optional pinned upstream build. */
+const amd_navi10_fw_blob *amd_navi10_fw_embedded(void);
 #endif
