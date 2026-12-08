@@ -54,3 +54,6 @@ Boot automatically installs the kernel-only owner provider. A platform driver ca
 
 ## PSP command transport and owner arbitration
 The GPCOM v1 firmware-load transport emits a fixed command and ring frame, publishes a mapped write pointer, polls a synchronized fence, checks PSP status and refuses further submissions after uncertainty. It is limited to CP ME/PFP/CE requests on an already initialized exclusive PSP 11 kernel ring with an established TMR and validated GPU MC mappings. It does not start the PSP secure OS, allocate/map a real TMR or establish cold GPUVM, and is not wired to a hardware owner. The provider now arbitrates trusted handoff and PMM allocation through one boot registration. Fixed conflicting firmware accessor signatures. Reference: Linux psp_gfx_if.h and psp_v11_0.c. Mock tests added; no silicon execution claim.
+
+## PSP trusted memory region command
+Added GPCOM SETUP_TMR (command 5) for an already running exclusive secure OS/kernel ring, with page-alignment, range/disjoint checks and bounded status/fence confirmation. The platform still must reserve physical VRAM and establish its MC address and correct TMR size, bootstrap the secure OS and set up GPUVM. Fixed stale firmware accessor in the provider and matching host test after build 48063079014 failed. No cold hardware activation claim.

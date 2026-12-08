@@ -20,4 +20,8 @@ typedef struct {uint64_t address;uint32_t bytes,type;} amd_navi10_psp_image;
  * 1 confirmed by PSP, 0 clean rejection before publication,
  * -1 fault: retain memory, no further commands until reset. */
 int amd_navi10_psp_load(amd_navi10_psp *,const amd_navi10_psp_image *,uint64_t *);
+/* SETUP_TMR for a dedicated, pinned VRAM region with known MC address.
+ * Caller must reserve it exclusively; no active PSP TMR may be replaced.
+ * Size must be platform-derived, and aligned to a page. */
+int amd_navi10_psp_setup_tmr(amd_navi10_psp *,uint64_t,uint32_t);
 #endif

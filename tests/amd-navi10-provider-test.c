@@ -12,7 +12,7 @@ uint64_t pmm_alloc_contiguous(unsigned count){
  return (uint64_t)(start+1)*4096;
 }
 void pmm_free_page(uint64_t pa){unsigned i=(unsigned)(pa/4096-1);assert(i<32&&used[i]);used[i]=0;live--;}
-int amd_navi10_fw_embedded(amd_navi10_fw_blob b[AMD_UCODE_COUNT]){(void)b;return 0;}
+int amd_navi10_fw_copy_verified(amd_navi10_fw_blob b[AMD_UCODE_COUNT]){(void)b;return 0;}
 int amd_navi10_owner_claim(const pci_device_t *d,const amd_navi10_info *i,amd_navi10_engine_resources *r){(void)d;(void)i;(void)r;return 0;}
 static amd_navi10_engine_provider provider;
 int amd_navi10_engine_install_fallback(amd_navi10_engine_provider p){provider=p;return 1;}
