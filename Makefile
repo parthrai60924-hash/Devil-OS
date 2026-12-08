@@ -58,6 +58,9 @@ OBJECTS = build/kernel/main.o \
           build/kernel/gpu_quiesce.o \
           build/kernel/amd_navi10_display.o \
           build/kernel/nvidia_preflight.o \
+          build/kernel/nvidia_fw_auth.o \
+          build/kernel/nvidia_falcon.o \
+          build/kernel/amd_navi10_ring.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \
           build/kernel/ar9285.o \

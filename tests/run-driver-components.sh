@@ -250,3 +250,13 @@ echo "pci-bar-size GPU component test passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-bar-handoff-test.c  -o "$tmp/amd-bar-handoff-test"
 "$tmp/amd-bar-handoff-test"
 echo "amd-bar-handoff GPU component test passed."
+
+# NVIDIA firmware pin authentication and Falcon boot sequencing (mock register model)
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/nvidia-falcon-test.c kernel/nvidia_falcon.c kernel/nvidia_fw_auth.c kernel/wifi_sha256.c kernel/wifi_crypto.c -o "$tmp/nvidia-falcon-test"
+"$tmp/nvidia-falcon-test"
+echo "nvidia-falcon firmware authentication and boot sequencing mock tests passed."
+
+# AMD Navi10 PM4 command ring (mock consumer)
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-ring-test.c kernel/amd_navi10_ring.c -o "$tmp/amd-navi10-ring-test"
+"$tmp/amd-navi10-ring-test"
+echo "amd-navi10 PM4 ring mock tests passed."

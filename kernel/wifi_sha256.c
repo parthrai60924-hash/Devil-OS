@@ -96,3 +96,8 @@ int wifi_ft_pmk_r1(const uint8_t r0[32],const uint8_t r0name[16],
     wifi_secure_zero(ctx,sizeof ctx);wifi_secure_zero(namebuf,sizeof namebuf);
     wifi_secure_zero(hash,sizeof hash);return 1;
 }
+
+/* One-shot SHA-256 for firmware pinning; same core as the HMAC/KDF users. */
+void wifi_sha256(const uint8_t *p,size_t n,uint8_t out[32]){
+    sha256 s;init(&s);if(n)update(&s,p,n);finish(&s,out);
+}
