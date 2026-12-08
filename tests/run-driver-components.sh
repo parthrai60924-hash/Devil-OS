@@ -281,3 +281,7 @@ echo "Navi10 pinned resource provider tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-owner-test.c kernel/amd_navi10_owner.c -o "$tmp/amd-navi10-owner-test"
 "$tmp/amd-navi10-owner-test"
 echo "Navi10 trusted owner handoff and policy tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-dma-test.c kernel/amd_navi10_dma.c -o "$tmp/amd-navi10-dma-test"
+"$tmp/amd-navi10-dma-test"
+echo "Navi10 GPUVM system DMA leaf mapping tests passed."

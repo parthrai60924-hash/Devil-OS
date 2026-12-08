@@ -66,6 +66,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/amd_navi10_memory.o \
           build/kernel/amd_navi10_engine.o \
           build/kernel/amd_navi10_owner.o \
+          build/kernel/amd_navi10_dma.o \
           build/kernel/amd_navi10_provider.o \
           build/kernel/p256.o \
           build/kernel/wifi_scan.o \

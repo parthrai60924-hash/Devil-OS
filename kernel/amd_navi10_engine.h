@@ -41,5 +41,7 @@ typedef struct {
 typedef int (*amd_navi10_engine_provider)(const pci_device_t *,const amd_navi10_info *,amd_navi10_engine_resources *);
 int amd_navi10_engine_start(amd_navi10_engine *,const pci_device_t *,const amd_navi10_engine_resources *);
 int amd_navi10_engine_install_provider(amd_navi10_engine_provider);
+/* Fallback only after a clean primary refusal; never after uncertainty. */
+int amd_navi10_engine_install_fallback(amd_navi10_engine_provider);
 int amd_navi10_engine_boot_activate(const pci_device_t *,const amd_navi10_info *);
 #endif

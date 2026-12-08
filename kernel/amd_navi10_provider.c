@@ -52,8 +52,8 @@ int amd_navi10_provider_set_owner(amd_navi10_platform_claim fn){
 static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_engine_resources *out){
  if(!owner||retained||!d||!info||!out||d->vendor_id!=0x1002||d->device_id!=0x731f||
  d->class_code!=3||!info->vram_mib||!info->register_base)return 0;
- const amd_navi10_fw_blob *b=amd_navi10_fw_embedded();
- if(!b||!amd_navi10_pool_allocate(&pool,b,512))return 0;
+ amd_navi10_fw_blob b[AMD_UCODE_COUNT];
+ if(!amd_navi10_fw_embedded(b)||!amd_navi10_pool_allocate(&pool,b,512))return 0;
  *out=(amd_navi10_engine_resources){0};
  out->ring_cpu=(volatile uint32_t *)pool.ring.cpu;out->ring_dwords=1024;out->ring_align=8;
  out->fence_cpu=(volatile uint32_t *)pool.fence.cpu;
@@ -75,6 +75,6 @@ static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_
 }
 int amd_navi10_provider_install(void){
  if(installed)return 1;
- if(!amd_navi10_engine_install_provider(provide))return 0;
+ if(!amd_navi10_engine_install_fallback(provide))return 0;
  installed=1;return 1;
 }

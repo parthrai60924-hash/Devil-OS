@@ -65,17 +65,22 @@ int amd_navi10_engine_start(amd_navi10_engine *e,const pci_device_t *d,const amd
  if(!amd_navi10_memory_bind(&e->adapter,&e->native,d,&r->memory))return fault(e);
  e->state=AMD_ENGINE_READY;return 1;
 }
-static amd_navi10_engine_provider provider;
+static amd_navi10_engine_provider provider,fallback;
 static amd_navi10_engine boot_engine;
 int amd_navi10_engine_install_provider(amd_navi10_engine_provider p){
  if(!p||provider||boot_engine.state)return 0;
  provider=p;return 1;
 }
+int amd_navi10_engine_install_fallback(amd_navi10_engine_provider p){
+ if(!p||fallback||boot_engine.state)return 0;
+ fallback=p;return 1;
+}
 int amd_navi10_engine_boot_activate(const pci_device_t *d,const amd_navi10_info *info){
- if(!provider||boot_engine.state||!d||!info||!info->register_base||!info->vram_mib||
+ if((!provider&&!fallback)||boot_engine.state||!d||!info||!info->register_base||!info->vram_mib||
  d->vendor_id!=0x1002||d->device_id!=0x731f||d->class_code!=3)return 0;
  amd_navi10_engine_resources r={0};
- int rc=provider(d,info,&r);
+ int rc=provider?provider(d,info,&r):0;
+ if(rc==0&&fallback){r=(amd_navi10_engine_resources){0};rc=fallback(d,info,&r);}
  if(rc<0){boot_engine.resources=r;return fault(&boot_engine);}
  if(rc!=1)return 0;
  rc=amd_navi10_engine_start(&boot_engine,d,&r);

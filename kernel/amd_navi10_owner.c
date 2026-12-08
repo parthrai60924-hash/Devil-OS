@@ -24,7 +24,9 @@ int amd_navi10_owner_publish(const amd_navi10_owner_handoff *p){
 static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_engine_resources *out){
  if(!published||claimed||!d||!info||!out||!same(d,&handoff.device)||
  info->register_base!=handoff.bar5_base||!info->vram_mib)return 0;
- if(handoff.attest(handoff.resources.cookie,d,handoff.policy)!=1)return 0;
+ int attested=handoff.attest(handoff.resources.cookie,d,handoff.policy);
+ if(attested<0){*out=handoff.resources;claimed=1;return -1;}
+ if(attested!=1)return 0;
  *out=handoff.resources;
  if(handoff.policy==AMD_OWNER_DIRECT){
   amd_navi10_fw_blob blobs[AMD_UCODE_COUNT];

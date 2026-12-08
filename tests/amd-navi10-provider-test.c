@@ -12,9 +12,9 @@ uint64_t pmm_alloc_contiguous(unsigned count){
  return (uint64_t)(start+1)*4096;
 }
 void pmm_free_page(uint64_t pa){unsigned i=(unsigned)(pa/4096-1);assert(i<32&&used[i]);used[i]=0;live--;}
-const amd_navi10_fw_blob *amd_navi10_fw_embedded(void){return 0;}
+int amd_navi10_fw_embedded(amd_navi10_fw_blob b[AMD_UCODE_COUNT]){(void)b;return 0;}
 static amd_navi10_engine_provider provider;
-int amd_navi10_engine_install_provider(amd_navi10_engine_provider p){provider=p;return 1;}
+int amd_navi10_engine_install_fallback(amd_navi10_engine_provider p){provider=p;return 1;}
 int main(void){
  static uint8_t data[44],digest[32];amd_navi10_fw_blob b[AMD_UCODE_COUNT];
  wifi_sha256(data,sizeof data,digest);
