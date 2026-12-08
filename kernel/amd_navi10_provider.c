@@ -1,4 +1,5 @@
 #include "amd_navi10_provider.h"
+#include "amd_navi10_owner.h"
 #include "memory.h"
 #include "wifi_sha256.h"
 #define PAGE 4096ULL
@@ -50,6 +51,8 @@ int amd_navi10_provider_set_owner(amd_navi10_platform_claim fn){
  owner=fn;return 1;
 }
 static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_engine_resources *out){
+ int claimed=amd_navi10_owner_claim(d,info,out);
+ if(claimed!=0)return claimed;
  if(!owner||retained||!d||!info||!out||d->vendor_id!=0x1002||d->device_id!=0x731f||
  d->class_code!=3||!info->vram_mib||!info->register_base)return 0;
  amd_navi10_fw_blob b[AMD_UCODE_COUNT];

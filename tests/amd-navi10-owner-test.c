@@ -5,7 +5,7 @@
 static amd_navi10_engine_provider provider;
 static int accepted,loads;
 int amd_navi10_engine_install_provider(amd_navi10_engine_provider p){provider=p;return 1;}
-int amd_navi10_fw_embedded(amd_navi10_fw_blob b[AMD_UCODE_COUNT]){(void)b;return 0;}
+int amd_navi10_fw_copy_verified(amd_navi10_fw_blob b[AMD_UCODE_COUNT]){(void)b;return 0;}
 uint16_t pci_read_command(const pci_device_t *d){(void)d;return 0;}
 volatile void *mmio_map_boot_window(uint64_t p,unsigned n){(void)p;(void)n;assert(0);return 0;}
 static int attest(void *p,const pci_device_t *d,unsigned mode){(void)p;(void)d;assert(mode==AMD_OWNER_PSP);return accepted;}

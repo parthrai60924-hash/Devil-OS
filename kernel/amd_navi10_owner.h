@@ -15,4 +15,5 @@ typedef struct {
 } amd_navi10_owner_handoff;
 int amd_navi10_owner_publish(const amd_navi10_owner_handoff *);
 int amd_navi10_owner_install(void);
+int amd_navi10_owner_claim(const pci_device_t *,const amd_navi10_info *,amd_navi10_engine_resources *);
 #endif

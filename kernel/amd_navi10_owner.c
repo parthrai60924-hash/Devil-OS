@@ -21,7 +21,7 @@ int amd_navi10_owner_publish(const amd_navi10_owner_handoff *p){
  (p->policy==AMD_OWNER_DIRECT&&p->resources.psp_load))return 0;
  handoff=*p;published=1;return 1;
 }
-static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_engine_resources *out){
+int amd_navi10_owner_claim(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_engine_resources *out){
  if(!published||claimed||!d||!info||!out||!same(d,&handoff.device)||
  info->register_base!=handoff.bar5_base||!info->vram_mib)return 0;
  int attested=handoff.attest(handoff.resources.cookie,d,handoff.policy);
@@ -30,7 +30,7 @@ static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_
  *out=handoff.resources;
  if(handoff.policy==AMD_OWNER_DIRECT){
   amd_navi10_fw_blob blobs[AMD_UCODE_COUNT];
-  if(!amd_navi10_fw_embedded(blobs)||!(pci_read_command(d)&2u))return 0;
+  if(!amd_navi10_fw_copy_verified(blobs)||!(pci_read_command(d)&2u))return 0;
   /* Native BAR mapping, never accept caller's mock register transport. */
   if(out->ucode.read||out->ucode.write)return 0;
   for(unsigned i=0;i<AMD_UCODE_COUNT;i++){
@@ -46,6 +46,6 @@ static int provide(const pci_device_t *d,const amd_navi10_info *info,amd_navi10_
 }
 int amd_navi10_owner_install(void){
  if(installed)return 1;
- if(!amd_navi10_engine_install_provider(provide))return 0;
+ if(!amd_navi10_engine_install_provider(amd_navi10_owner_claim))return 0;
  installed=1;return 1;
 }

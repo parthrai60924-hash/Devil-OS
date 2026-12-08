@@ -41,7 +41,7 @@ int amd_navi10_fw_boot(const pci_device_t *d,const amd_navi10_info *info){
 #endif
 }
 
-int amd_navi10_fw_embedded(amd_navi10_fw_blob out[AMD_UCODE_COUNT]){
+int amd_navi10_fw_copy_verified(amd_navi10_fw_blob out[AMD_UCODE_COUNT]){
 #ifdef DEVIL_EMBED_AMD_FW
  if(!out)return 0;
  for(unsigned i=0;i<AMD_UCODE_COUNT;i++){

@@ -7,7 +7,6 @@
 #include "amd_navi10_owner.h"
 #include "amd_navi10_provider.h"
 void amd_navi10_boot_probe(void){
-    (void)amd_navi10_owner_install();
     (void)amd_navi10_provider_install();
     for(unsigned i=0;i<pci_device_count();i++){
         const pci_device_t *d=pci_device_get(i);
