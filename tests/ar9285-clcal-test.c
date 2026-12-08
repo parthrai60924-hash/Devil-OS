@@ -16,13 +16,19 @@ int main(void){
     static mock m;m.r[0x7044/4]=2;m.r[0xa358/4]=0x10;
     m.r[0x9804/4]=0x20;m.r[0xa258/4]=0x100;m.r[0x9860/4]=0x200;
     m.r[0x982c/4]=0x8000;
+    /* Valid CLC table: one gain group with non-zero I and Q corrections. */
+    m.r[0xa35c/4]=0x00100040u;
     ar9285_reset_io io={&m,rd,wr,delay};
     assert(!ar9285_cl_calibrate(&io,1,0)&&!m.starts);
     assert(ar9285_cl_calibrate(&io,2,0)&&m.starts==1);
     assert(ar9285_cl_calibrate(&io,2,1)&&m.starts==3);
     assert(m.r[0xa358/4]==0x10&&m.r[0x9804/4]==0x20&&m.r[0xa258/4]==0x100);
     assert(m.r[0x9860/4]==0x200&&m.r[0x982c/4]==0x8000);
-    m.stuck=1;assert(!ar9285_cl_calibrate(&io,2,1)&&m.starts==4);
+    /* Quality gate: an all-zero correction table must be rejected. */
+    m.r[0xa35c/4]=0;
+    assert(!ar9285_cl_calibrate(&io,2,1));
+    m.r[0xa35c/4]=0x00100040u;
+    m.stuck=1;assert(!ar9285_cl_calibrate(&io,2,1)&&m.starts==6);
     assert(m.r[0x9860/4]==0x200&&m.r[0xa358/4]==0x10);
     return 0;
 }
