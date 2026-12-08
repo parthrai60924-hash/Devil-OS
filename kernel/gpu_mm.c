@@ -25,7 +25,9 @@ static int gap(struct gpu_mm *m,uint64_t size,uint64_t *out){
 }
 static int evict(struct gpu_mm *m){
  struct gpu_mm_object *v=0;
- for(unsigned i=0;i<GPU_MM_SLOTS;i++){struct gpu_mm_object *o=&m->objects[i];if(o->resident&&!o->pins&&(!v||o->age<v->age))v=o;}
+ for(unsigned i=0;i<GPU_MM_SLOTS;i++){struct gpu_mm_object *o=&m->objects[i];/* Queue references prevent destruction, not eviction. The serialized,
+ * synchronous backend has no executing job during residency changes. */
+ if(o->resident&&(!v||o->age<v->age))v=o;}
  if(!v)return 0;
  if(!m->ops.save(m->cookie,v->ctx,v->va,v->offset,v->size))return 0;
  if(!m->ops.unmap(m->cookie,v->ctx,v->va,v->size))return 0;

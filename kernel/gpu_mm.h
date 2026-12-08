@@ -6,7 +6,9 @@
 #define GPU_MM_DEPTH 16
 /* Single serialized kernel owner. Backend callbacks must be synchronous,
  * non-reentrant and transactional: failure preserves prior ownership.
- * A successful run must establish completion, not merely enqueue DMA. */
+ * A successful run must establish completion, not merely enqueue DMA.
+ * A failed run must also leave no outstanding access to managed memory.
+ * Object pins are queued references, not residency locks. */
 struct gpu_mm_ops {
  int (*map)(void *,uint32_t,uint64_t,uint64_t,uint64_t);
  int (*unmap)(void *,uint32_t,uint64_t,uint64_t);
