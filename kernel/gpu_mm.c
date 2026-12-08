@@ -1,13 +1,19 @@
 #include "gpu_mm.h"
+/* Do not confuse a negative hardware status with successful completion. */
+static int completed(struct gpu_mm *m,int rc){
+ if(rc<0||rc>1)m->faulted=1;
+ return rc==1;
+}
+int gpu_mm_faulted(const struct gpu_mm *m){return m&&m->faulted;}
 static struct gpu_mm_object *obj(struct gpu_mm *m,unsigned id){
- return m&&id&&id<=GPU_MM_SLOTS&&m->objects[id-1].live?&m->objects[id-1]:0;
+ return m&&!m->faulted&&id&&id<=GPU_MM_SLOTS&&m->objects[id-1].live?&m->objects[id-1]:0;
 }
 int gpu_mm_init(struct gpu_mm *m,uint64_t size,const struct gpu_mm_ops *ops,void *cookie){
  if(!m||!ops||!ops->map||!ops->unmap||!ops->save||!ops->load||!ops->run||!size||(size&4095))return 0;
  *m=(struct gpu_mm){0};m->ops=*ops;m->cookie=cookie;m->size=size;return 1;
 }
 unsigned gpu_mm_alloc(struct gpu_mm *m,uint32_t ctx,uint64_t va,uint64_t size){
- if(!m||!ctx||!size||(size&4095)||(va&4095)||size>m->size||va>UINT64_MAX-size)return 0;
+ if(!m||m->faulted||!ctx||!size||(size&4095)||(va&4095)||size>m->size||va>UINT64_MAX-size)return 0;
  unsigned slot=GPU_MM_SLOTS;
  for(unsigned i=0;i<GPU_MM_SLOTS;i++){struct gpu_mm_object *o=&m->objects[i];
  if(!o->live){if(slot==GPU_MM_SLOTS)slot=i;continue;}
@@ -29,8 +35,8 @@ static int evict(struct gpu_mm *m){
  * synchronous backend has no executing job during residency changes. */
  if(o->resident&&(!v||o->age<v->age))v=o;}
  if(!v)return 0;
- if(!m->ops.save(m->cookie,v->ctx,v->va,v->offset,v->size))return 0;
- if(!m->ops.unmap(m->cookie,v->ctx,v->va,v->size))return 0;
+ if(!completed(m,m->ops.save(m->cookie,v->ctx,v->va,v->offset,v->size)))return 0;
+ if(!completed(m,m->ops.unmap(m->cookie,v->ctx,v->va,v->size)))return 0;
  v->resident=0;v->saved=1;return 1;
 }
 int gpu_mm_resident(struct gpu_mm *m,unsigned id){
@@ -39,13 +45,13 @@ int gpu_mm_resident(struct gpu_mm *m,unsigned id){
  if(o->resident){o->age=++m->clock;return 1;}
  while(!gap(m,o->size,&p))if(!evict(m))return 0;
  /* load must zero fresh allocations or restore saved contents before mapping. */
- if(!m->ops.load(m->cookie,o->ctx,o->va,p,o->size))return 0;
- if(!m->ops.map(m->cookie,o->ctx,o->va,p,o->size))return 0;
+ if(!completed(m,m->ops.load(m->cookie,o->ctx,o->va,p,o->size)))return 0;
+ if(!completed(m,m->ops.map(m->cookie,o->ctx,o->va,p,o->size)))return 0;
  o->offset=p;o->resident=1;o->age=++m->clock;return 1;
 }
 int gpu_mm_free(struct gpu_mm *m,unsigned id){
  struct gpu_mm_object *o=obj(m,id);if(!o||o->pins)return 0;
- if(o->resident&&!m->ops.unmap(m->cookie,o->ctx,o->va,o->size))return 0;
+ if(o->resident&&!completed(m,m->ops.unmap(m->cookie,o->ctx,o->va,o->size)))return 0;
  *o=(struct gpu_mm_object){0};return 1;
 }
 int gpu_mm_submit(struct gpu_mm *m,unsigned q,uint32_t ctx,unsigned id,unsigned priority,const uint32_t *words,unsigned n){
@@ -57,7 +63,7 @@ int gpu_mm_submit(struct gpu_mm *m,unsigned q,uint32_t ctx,unsigned id,unsigned 
  o->pins++;return 1;
 }
 int gpu_mm_step(struct gpu_mm *m){
- if(!m)return -1;
+ if(!m||m->faulted)return -1;
  struct gpu_mm_queue *q=0;struct gpu_mm_job *j=0;
  /* FIFO per queue; priority across queue heads with bounded aging. */
  unsigned best=0;
@@ -68,7 +74,7 @@ int gpu_mm_step(struct gpu_mm *m){
  if(!j)return 0;
  if(!gpu_mm_resident(m,j->object))return -1;
  /* Failed backend run retains job and pin; caller must recover backend before retry. */
- if(!m->ops.run(m->cookie,j->ctx,j->words,j->count))return -1;
+ if(!completed(m,m->ops.run(m->cookie,j->ctx,j->words,j->count)))return -1;
  obj(m,j->object)->pins--;
  for(unsigned i=1;i<q->count;i++)q->jobs[i-1]=q->jobs[i];
  q->count--;return 1;

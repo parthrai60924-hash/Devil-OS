@@ -17,15 +17,18 @@ static int unmap(void *p,uint32_t ctx,uint64_t va,uint64_t size){
 }
 static int save(void *p,uint32_t ctx,uint64_t va,uint64_t off,uint64_t size){
  intel_gen6_native *a=p;unsigned first,pages;
- return interval(a,ctx,va,size,&first,&pages)&&backing(a,off,size)&&a->ops.save(a->cookie,ctx,va,off,size);
+ if(!interval(a,ctx,va,size,&first,&pages)||!backing(a,off,size))return 0;
+ return a->ops.save(a->cookie,ctx,va,off,size);
 }
 static int load(void *p,uint32_t ctx,uint64_t va,uint64_t off,uint64_t size){
  intel_gen6_native *a=p;unsigned first,pages;
- return interval(a,ctx,va,size,&first,&pages)&&backing(a,off,size)&&a->ops.load(a->cookie,ctx,va,off,size);
+ if(!interval(a,ctx,va,size,&first,&pages)||!backing(a,off,size))return 0;
+ return a->ops.load(a->cookie,ctx,va,off,size);
 }
 static int run(void *p,uint32_t ctx,const uint32_t *words,unsigned count){
  intel_gen6_native *a=p;
- return ctx==a->context&&a->ops.run(a->cookie,ctx,words,count);
+ if(ctx!=a->context)return 0;
+ return a->ops.run(a->cookie,ctx,words,count);
 }
 int intel_gen6_native_bind(struct gpu_native *n,intel_gen6_native *a,intel_gen6_device_ggtt *g,uint16_t id,uint32_t ctx,uint64_t dma,uint64_t size,uint64_t scratch,const intel_gen6_native_ops *ops,void *cookie){
  uint32_t pte;
