@@ -320,6 +320,79 @@ done:
     if(clean&&!failed){pmm_free_page(p);pmm_free_page(q);pmm_free_page(x);}
     return ok&&clean&&!failed;
 }
+/* Texture sampling: a 2x2 BGRA8 texture with four distinct texels is mapped
+ * onto a quad (two triangles, six vertices with position and UV). The shader
+ * output comes only from TEX, so the four quadrant pixels must show the four
+ * texels in a consistent orientation; a missing sampler, texture upload or
+ * UV interpolation cannot pass. */
+static int gpu3d_texture_test(void){
+    static const char vs[]="VERT\nDCL IN[0]\nDCL IN[1]\nDCL OUT[0], POSITION\nDCL OUT[1], GENERIC[0]\nMOV OUT[0], IN[0]\nMOV OUT[1], IN[1]\nEND\n";
+    static const char fs[]="FRAG\nDCL IN[0], GENERIC[0], PERSPECTIVE\nDCL OUT[0], COLOR\nDCL SAMP[0]\nDCL SVIEW[0], 2D, FLOAT\nTEX OUT[0], IN[0], SAMP[0], 2D\nEND\n";
+    enum { H=0x3f800000u, P=0x3f000000u, N=0xbf000000u };
+    static const uint32_t vert[48]={
+        N,N,0,H, 0,0,0,H,   P,N,0,H, H,0,0,H,   N,P,0,H, 0,H,0,H,
+        N,P,0,H, 0,H,0,H,   P,N,0,H, H,0,0,H,   P,P,0,H, H,H,0,H};
+    static const uint32_t texels[4]={0xff0000ffu,0xff00ff00u,0xffffff00u,0xffffffffu}; /* t00 t10 t01 t11 */
+    const unsigned ctx=5,rt=8,vb=9,tex=10;
+    uint64_t p=pmm_alloc_page(),q=pmm_alloc_page(),x=pmm_alloc_page();
+    if(!p||!q||!x){if(p)pmm_free_page(p);if(q)pmm_free_page(q);if(x)pmm_free_page(x);return 0;}
+    volatile uint32_t *pixels=(volatile uint32_t *)(memory_get_hhdm_offset()+p);
+    volatile uint32_t *vertices=(volatile uint32_t *)(memory_get_hhdm_offset()+q);
+    volatile uint32_t *tx=(volatile uint32_t *)(memory_get_hhdm_offset()+x);
+    int context=0,r=0,bv=0,bt=0,ra=0,va=0,ta=0,ok=0,clean=1,sampler=0;
+    for(unsigned i=0;i<256;i++)pixels[i]=0x12345678;
+    for(unsigned i=0;i<48;i++)vertices[i]=vert[i];
+    for(unsigned i=0;i<4;i++)tx[i]=texels[i];
+    fence();
+    static const uint32_t blend[10]={0,0,0x78000000u,0,0,0,0,0,0,0};
+    static const uint32_t raster[8]={0x60000002u,0x3f800000u,0,0,0x3f800000u,0,0,0};
+    static const uint32_t dsa[4]={0,0,0,0};
+    static const uint32_t ve[8]={0,0,0,31, 16,0,0,31};
+    static const uint32_t scale[3]={0x41000000u,0x41000000u,0x3f000000u};
+    if(!(context=gpu3d_context_create(ctx)))goto done;
+    if(!(r=gpu3d_resource_create(rt,2,1,2,16,16,1,1)))goto done;
+    if(!(bv=gpu3d_buffer_create(vb,192,0)))goto done;
+    if(!(bt=gpu3d_texture_create(tex,2,2)))goto done;
+    if(!(ra=gpu3d_backing_attach(rt,p,1024)))goto done;
+    if(!(va=gpu3d_backing_attach(vb,q,192)))goto done;
+    if(!(ta=gpu3d_backing_attach(tex,x,16)))goto done;
+    if(!gpu3d_resource_attach(ctx,rt)||!gpu3d_resource_attach(ctx,vb)||!gpu3d_resource_attach(ctx,tex))goto done;
+    if(!gpu3d_buffer_upload(ctx,vb,192,0,192)||!gpu3d_texture_upload(ctx,tex,2,2,16))goto done;
+    if(!gpu3d_clear_rgba8(ctx,rt,20,9))goto done;
+    if(!gpu3d_shader_create(ctx,33,0,vs,sizeof(vs),300)||!gpu3d_shader_create(ctx,34,1,fs,sizeof(fs),300))goto done;
+    if(!gpu3d_shader_bind(ctx,33,0)||!gpu3d_shader_bind(ctx,34,1))goto done;
+    if(!gpu3d_state_create(ctx,GPU3D_STATE_BLEND,60,blend,10)||!gpu3d_state_create(ctx,GPU3D_STATE_RASTERIZER,61,raster,8)||
+       !gpu3d_state_create(ctx,GPU3D_STATE_DEPTH_STENCIL_ALPHA,62,dsa,4)||!gpu3d_state_create(ctx,GPU3D_STATE_VERTEX_ELEMENTS,63,ve,8))goto done;
+    if(!gpu3d_state_bind(ctx,GPU3D_STATE_BLEND,60)||!gpu3d_state_bind(ctx,GPU3D_STATE_RASTERIZER,61)||
+       !gpu3d_state_bind(ctx,GPU3D_STATE_DEPTH_STENCIL_ALPHA,62)||!gpu3d_state_bind(ctx,GPU3D_STATE_VERTEX_ELEMENTS,63))goto done;
+    if(!gpu3d_viewport_set(ctx,scale,scale)||!gpu3d_vertex_bind(ctx,vb,32,0))goto done;
+    if(!gpu3d_sampler_view_create(ctx,50,tex)||!gpu3d_sampler_create(ctx,51,0))goto done;
+    sampler=1;
+    if(!gpu3d_sampler_bind(ctx,50,51)||!gpu3d_draw_arrays(ctx,4,0,6))goto done;
+    if(!gpu3d_readback(ctx,rt,16,16))goto done;
+    fence();
+    {
+        uint32_t a=pixels[6*16+6],b=pixels[10*16+6],c=pixels[6*16+10],d=pixels[10*16+10];
+        /* Orientation-agnostic: left column holds t00/t01 and right t10/t11,
+         * consistently flipped or not. Background stays the clear color. */
+        int upright=(a==texels[0]&&b==texels[1]&&c==texels[2]&&d==texels[3]);
+        int flipped=(a==texels[2]&&b==texels[3]&&c==texels[0]&&d==texels[1]);
+        if((upright||flipped)&&pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u&&
+           pixels[8*16+2]==0xffff0000u&&pixels[8*16+13]==0xffff0000u)ok=1;
+    }
+done:
+    if(sampler&&!gpu3d_sampler_bind(ctx,0,0))clean=0;
+    if(sampler&&!gpu3d_sampler_destroy(ctx,50,51))clean=0;
+    if(context&&!gpu3d_context_destroy(ctx))clean=0;
+    if(ra&&!gpu3d_backing_detach(rt))clean=0;
+    if(va&&!gpu3d_backing_detach(vb))clean=0;
+    if(ta&&!gpu3d_backing_detach(tex))clean=0;
+    if(r&&!gpu3d_resource_unref(rt))clean=0;
+    if(bv&&!gpu3d_resource_unref(vb))clean=0;
+    if(bt&&!gpu3d_resource_unref(tex))clean=0;
+    if(clean&&!failed){pmm_free_page(p);pmm_free_page(q);pmm_free_page(x);}
+    return ok&&clean&&!failed;
+}
 static int gpu3d_pixel_test(void){
     const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
     uint64_t phys=pmm_alloc_page();if(!phys)return 0;
@@ -367,6 +440,10 @@ int gpu3d_init(void){
     if(!failed){
         if(gpu3d_indexed_test())gpu_error("VirGL indexed draw pixels verified");
         else gpu_error("VirGL indexed draw verification failed");
+    }
+    if(!failed){
+        if(gpu3d_texture_test())gpu_error("VirGL textured draw pixels verified");
+        else gpu_error("VirGL textured draw verification failed");
     }
     if(failed)return 0;
     virgl_ready=1;virgl_pixels=1;serial_print("GPU3D: VirGL render-target clear and pixel readback verified.\r\n");return 1;
