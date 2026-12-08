@@ -325,6 +325,13 @@ done:
  * output comes only from TEX, so the four quadrant pixels must show the four
  * texels in a consistent orientation; a missing sampler, texture upload or
  * UV interpolation cannot pass. */
+static void hex8(uint32_t v){
+    static const char d[]="0123456789abcdef";char t[9];
+    for(unsigned i=0;i<8;i++)t[i]=d[(v>>(28-4*i))&15u];t[8]=0;serial_print(t);
+}
+static void tex_fail(unsigned step){
+    serial_print("GPU3D: texture step ");hex8(step);serial_print(" failed\r\n");
+}
 static int gpu3d_texture_test(void){
     static const char vs[]="VERT\nDCL IN[0]\nDCL IN[1]\nDCL OUT[0], POSITION\nDCL OUT[1], GENERIC[0]\nMOV OUT[0], IN[0]\nMOV OUT[1], IN[1]\nEND\n";
     static const char fs[]="FRAG\nDCL IN[0], GENERIC[0], PERSPECTIVE\nDCL OUT[0], COLOR\nDCL SAMP[0]\nDCL SVIEW[0], 2D, FLOAT\nTEX OUT[0], IN[0], SAMP[0], 2D\nEND\n";
@@ -349,27 +356,27 @@ static int gpu3d_texture_test(void){
     static const uint32_t dsa[4]={0,0,0,0};
     static const uint32_t ve[8]={0,0,0,31, 16,0,0,31};
     static const uint32_t scale[3]={0x41000000u,0x41000000u,0x3f000000u};
-    if(!(context=gpu3d_context_create(ctx)))goto done;
-    if(!(r=gpu3d_resource_create(rt,2,1,2,16,16,1,1)))goto done;
-    if(!(bv=gpu3d_buffer_create(vb,192,0)))goto done;
-    if(!(bt=gpu3d_texture_create(tex,2,2)))goto done;
-    if(!(ra=gpu3d_backing_attach(rt,p,1024)))goto done;
-    if(!(va=gpu3d_backing_attach(vb,q,192)))goto done;
-    if(!(ta=gpu3d_backing_attach(tex,x,16)))goto done;
-    if(!gpu3d_resource_attach(ctx,rt)||!gpu3d_resource_attach(ctx,vb)||!gpu3d_resource_attach(ctx,tex))goto done;
-    if(!gpu3d_buffer_upload(ctx,vb,192,0,192)||!gpu3d_texture_upload(ctx,tex,2,2,16))goto done;
-    if(!gpu3d_clear_rgba8(ctx,rt,20,9))goto done;
-    if(!gpu3d_shader_create(ctx,33,0,vs,sizeof(vs),300)||!gpu3d_shader_create(ctx,34,1,fs,sizeof(fs),300))goto done;
-    if(!gpu3d_shader_bind(ctx,33,0)||!gpu3d_shader_bind(ctx,34,1))goto done;
+    if(!(context=gpu3d_context_create(ctx))){tex_fail(1);goto done;}
+    if(!(r=gpu3d_resource_create(rt,2,1,2,16,16,1,1))){tex_fail(2);goto done;}
+    if(!(bv=gpu3d_buffer_create(vb,192,0))){tex_fail(3);goto done;}
+    if(!(bt=gpu3d_texture_create(tex,2,2))){tex_fail(4);goto done;}
+    if(!(ra=gpu3d_backing_attach(rt,p,1024))){tex_fail(5);goto done;}
+    if(!(va=gpu3d_backing_attach(vb,q,192))){tex_fail(6);goto done;}
+    if(!(ta=gpu3d_backing_attach(tex,x,16))){tex_fail(7);goto done;}
+    if(!gpu3d_resource_attach(ctx,rt)||!gpu3d_resource_attach(ctx,vb)||!gpu3d_resource_attach(ctx,tex)){tex_fail(8);goto done;}
+    if(!gpu3d_buffer_upload(ctx,vb,192,0,192)||!gpu3d_texture_upload(ctx,tex,2,2,16)){tex_fail(9);goto done;}
+    if(!gpu3d_clear_rgba8(ctx,rt,20,9)){tex_fail(10);goto done;}
+    if(!gpu3d_shader_create(ctx,33,0,vs,sizeof(vs),300)||!gpu3d_shader_create(ctx,34,1,fs,sizeof(fs),300)){tex_fail(11);goto done;}
+    if(!gpu3d_shader_bind(ctx,33,0)||!gpu3d_shader_bind(ctx,34,1)){tex_fail(12);goto done;}
     if(!gpu3d_state_create(ctx,GPU3D_STATE_BLEND,60,blend,10)||!gpu3d_state_create(ctx,GPU3D_STATE_RASTERIZER,61,raster,8)||
        !gpu3d_state_create(ctx,GPU3D_STATE_DEPTH_STENCIL_ALPHA,62,dsa,4)||!gpu3d_state_create(ctx,GPU3D_STATE_VERTEX_ELEMENTS,63,ve,8))goto done;
     if(!gpu3d_state_bind(ctx,GPU3D_STATE_BLEND,60)||!gpu3d_state_bind(ctx,GPU3D_STATE_RASTERIZER,61)||
        !gpu3d_state_bind(ctx,GPU3D_STATE_DEPTH_STENCIL_ALPHA,62)||!gpu3d_state_bind(ctx,GPU3D_STATE_VERTEX_ELEMENTS,63))goto done;
-    if(!gpu3d_viewport_set(ctx,scale,scale)||!gpu3d_vertex_bind(ctx,vb,32,0))goto done;
-    if(!gpu3d_sampler_view_create(ctx,50,tex)||!gpu3d_sampler_create(ctx,51,0))goto done;
+    if(!gpu3d_viewport_set(ctx,scale,scale)||!gpu3d_vertex_bind(ctx,vb,32,0)){tex_fail(13);goto done;}
+    if(!gpu3d_sampler_view_create(ctx,50,tex)||!gpu3d_sampler_create(ctx,51,0)){tex_fail(14);goto done;}
     sampler=1;
-    if(!gpu3d_sampler_bind(ctx,50,51)||!gpu3d_draw_arrays(ctx,4,0,6))goto done;
-    if(!gpu3d_readback(ctx,rt,16,16))goto done;
+    if(!gpu3d_sampler_bind(ctx,50,51)||!gpu3d_draw_arrays(ctx,4,0,6)){tex_fail(15);goto done;}
+    if(!gpu3d_readback(ctx,rt,16,16)){tex_fail(16);goto done;}
     fence();
     {
         uint32_t a=pixels[6*16+6],b=pixels[10*16+6],c=pixels[6*16+10],d=pixels[10*16+10];
@@ -377,6 +384,9 @@ static int gpu3d_texture_test(void){
          * consistently flipped or not. Background stays the clear color. */
         int upright=(a==texels[0]&&b==texels[1]&&c==texels[2]&&d==texels[3]);
         int flipped=(a==texels[2]&&b==texels[3]&&c==texels[0]&&d==texels[1]);
+        if(!(upright||flipped)){
+            serial_print("GPU3D: texture pixels ");hex8(a);serial_print(" ");hex8(b);serial_print(" ");hex8(c);serial_print(" ");hex8(d);serial_print(" bg ");hex8(pixels[0]);serial_print("\r\n");
+        }
         if((upright||flipped)&&pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u&&
            pixels[8*16+2]==0xffff0000u&&pixels[8*16+13]==0xffff0000u)ok=1;
     }
