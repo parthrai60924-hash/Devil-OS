@@ -62,6 +62,7 @@ OBJECTS = build/kernel/main.o \
           build/kernel/nvidia_falcon.o \
           build/kernel/amd_navi10_ring.o \
           build/kernel/amd_navi10_ucode.o \
+          build/kernel/amd_navi10_fw_boot.o \
           build/kernel/amd_navi10_memory.o \
           build/kernel/amd_navi10_engine.o \
           build/kernel/p256.o \
@@ -199,3 +200,13 @@ build/kernel/ar9285_regulatory.o: regdb-config-force
 .PHONY: download-regdb
 download-regdb:
 	python3 scripts/download-wireless-regdb.py --certificate "$(REGDB_CERT)" --output regulatory
+
+# Optional upstream firmware embedding. Never changes PSP policy.
+ifeq ($(WITH_AMD_FW),1)
+build/kernel/amd_navi10_fw_boot.o: CFLAGS += -DDEVIL_EMBED_AMD_FW -Ibuild/generated
+build/kernel/amd_navi10_fw_boot.o: build/generated/amd_fw_generated.h
+build/generated/amd_fw_generated.h: scripts/embed-amd-navi10-firmware.py
+	python3 $< $@
+endif
+.PHONY: amd-fw-config-force
+build/kernel/amd_navi10_fw_boot.o: amd-fw-config-force

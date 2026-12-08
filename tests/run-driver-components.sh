@@ -270,3 +270,7 @@ echo "Navi10 direct CP microcode register mock test passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-engine-test.c kernel/amd_navi10_engine.c kernel/amd_navi10_ring.c -o "$tmp/amd-navi10-engine-test"
 "$tmp/amd-navi10-engine-test"
 echo "Navi10 engine startup orchestration mock tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-fw-boot-test.c kernel/amd_navi10_fw_boot.c kernel/amd_navi10_ucode.c kernel/wifi_sha256.c kernel/wifi_crypto.c -o "$tmp/amd-navi10-fw-boot-test"
+"$tmp/amd-navi10-fw-boot-test"
+echo "Navi10 boot firmware dispatch checks passed."
