@@ -260,3 +260,6 @@ echo "nvidia-falcon firmware authentication and boot sequencing mock tests passe
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-ring-test.c kernel/amd_navi10_ring.c -o "$tmp/amd-navi10-ring-test"
 "$tmp/amd-navi10-ring-test"
 echo "amd-navi10 PM4 ring mock tests passed."
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-memory-test.c kernel/amd_navi10_memory.c kernel/gpu_native.c kernel/gpu_mm.c -o "$tmp/amd-navi10-memory-test"
+"$tmp/amd-navi10-memory-test"
+echo "amd-navi10 native GPUVM memory adapter tests passed."
