@@ -111,6 +111,8 @@ with tempfile.TemporaryDirectory() as td:
             print("QEMU native software 3D demo passed")
         if a.gpu3d:
             wait_for("GPU3D: VirGL render-target clear and pixel readback verified.", 10)
+            wait_for("GPU3D: VirGL shader triangle pixels verified", 10)
+            wait_for("GPU3D: VirGL indexed draw pixels verified", 10)
             print("QEMU VirGL rendered pixel readback passed (host may use software GL)")
         if a.gpu:
             wait_for("VIDEO: VirtIO GPU 2D scanout ready.", 5)

@@ -266,6 +266,60 @@ done:
     if(clean&&!failed){pmm_free_page(p);pmm_free_page(q);}
     return ok&&clean&&!failed;
 }
+/* Indexed draw: four vertices, six 16-bit indices form two triangles. Both
+ * triangles must cover pixels, so a broken index buffer, draw call or
+ * vertex fetch cannot pass. Pixel checks only, no command acknowledgement. */
+static int gpu3d_indexed_test(void){
+    static const char vs[]="VERT\nDCL IN[0]\nDCL OUT[0], POSITION\nMOV OUT[0], IN[0]\nEND\n";
+    static const char fs[]="FRAG\nDCL OUT[0], COLOR\nIMM[0] FLT32 {0.0, 0.5, 0.0, 0.5}\nADD OUT[0], IMM[0], IMM[0]\nEND\n";
+    static const uint32_t positions[16]={
+        0xbf000000,0xbf000000,0,0x3f800000, 0x3f000000,0xbf000000,0,0x3f800000,
+        0xbf000000,0x3f000000,0,0x3f800000, 0x3f000000,0x3f000000,0,0x3f800000};
+    const unsigned ctx=4,rt=5,vb=6,ib=7;
+    uint64_t p=pmm_alloc_page(),q=pmm_alloc_page(),x=pmm_alloc_page();
+    if(!p||!q||!x){if(p)pmm_free_page(p);if(q)pmm_free_page(q);if(x)pmm_free_page(x);return 0;}
+    volatile uint32_t *pixels=(volatile uint32_t *)(memory_get_hhdm_offset()+p);
+    volatile uint32_t *vertices=(volatile uint32_t *)(memory_get_hhdm_offset()+q);
+    volatile uint16_t *indices=(volatile uint16_t *)(memory_get_hhdm_offset()+x);
+    static const uint16_t idx[6]={0,1,2,2,1,3};
+    int context=0,r=0,bv=0,bi=0,ra=0,va=0,ia=0,ok=0,clean=1;
+    for(unsigned i=0;i<256;i++)pixels[i]=0x12345678;
+    for(unsigned i=0;i<16;i++)vertices[i]=positions[i];
+    for(unsigned i=0;i<6;i++)indices[i]=idx[i];
+    fence();
+    if(!(context=gpu3d_context_create(ctx)))goto done;
+    if(!(r=gpu3d_resource_create(rt,2,1,2,16,16,1,1)))goto done;
+    if(!(bv=gpu3d_buffer_create(vb,64,0)))goto done;
+    if(!(bi=gpu3d_buffer_create(ib,12,1)))goto done;
+    if(!(ra=gpu3d_backing_attach(rt,p,1024)))goto done;
+    if(!(va=gpu3d_backing_attach(vb,q,64)))goto done;
+    if(!(ia=gpu3d_backing_attach(ib,x,12)))goto done;
+    if(!gpu3d_resource_attach(ctx,rt)||!gpu3d_resource_attach(ctx,vb)||!gpu3d_resource_attach(ctx,ib))goto done;
+    if(!gpu3d_buffer_upload(ctx,vb,64,0,64)||!gpu3d_buffer_upload(ctx,ib,12,0,12))goto done;
+    if(!gpu3d_clear_rgba8(ctx,rt,20,9))goto done;
+    if(!gpu3d_shader_create(ctx,31,0,vs,sizeof(vs),300)||!gpu3d_shader_create(ctx,32,1,fs,sizeof(fs),300))goto done;
+    if(!gpu3d_shader_bind(ctx,31,0)||!gpu3d_shader_bind(ctx,32,1)||!gpu3d_triangle_state(ctx,40,vb))goto done;
+    if(!gpu3d_draw_indexed(ctx,ib,2,0,12,4,0,6))goto done;
+    if(!gpu3d_readback(ctx,rt,16,16))goto done;
+    fence();
+    /* Quad spans pixels 4..11 on both axes; background is the clear color. */
+    if(pixels[8*16+8]==0xff00ff00u&&pixels[6*16+6]==0xff00ff00u&&
+       pixels[10*16+10]==0xff00ff00u&&pixels[10*16+6]==0xff00ff00u&&
+       pixels[6*16+10]==0xff00ff00u&&
+       pixels[0]==0xffff0000u&&pixels[255]==0xffff0000u&&
+       pixels[8*16+2]==0xffff0000u&&pixels[2*16+8]==0xffff0000u&&
+       pixels[8*16+13]==0xffff0000u&&pixels[13*16+8]==0xffff0000u)ok=1;
+done:
+    if(context&&!gpu3d_context_destroy(ctx))clean=0;
+    if(ra&&!gpu3d_backing_detach(rt))clean=0;
+    if(va&&!gpu3d_backing_detach(vb))clean=0;
+    if(ia&&!gpu3d_backing_detach(ib))clean=0;
+    if(r&&!gpu3d_resource_unref(rt))clean=0;
+    if(bv&&!gpu3d_resource_unref(vb))clean=0;
+    if(bi&&!gpu3d_resource_unref(ib))clean=0;
+    if(clean&&!failed){pmm_free_page(p);pmm_free_page(q);pmm_free_page(x);}
+    return ok&&clean&&!failed;
+}
 static int gpu3d_pixel_test(void){
     const unsigned ctx=1,id=2,w=16,h=16,bytes=w*h*4;
     uint64_t phys=pmm_alloc_page();if(!phys)return 0;
@@ -310,6 +364,10 @@ int gpu3d_init(void){
     virgl_shader_verified=gpu3d_shader_test();
     if(virgl_shader_verified)gpu_error("VirGL shader triangle pixels verified");
     else gpu_error("VirGL shader triangle verification failed");
+    if(!failed){
+        if(gpu3d_indexed_test())gpu_error("VirGL indexed draw pixels verified");
+        else gpu_error("VirGL indexed draw verification failed");
+    }
     if(failed)return 0;
     virgl_ready=1;virgl_pixels=1;serial_print("GPU3D: VirGL render-target clear and pixel readback verified.\r\n");return 1;
 }
