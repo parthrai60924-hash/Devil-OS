@@ -13,7 +13,7 @@ int amd_navi10_ring_init(amd_navi10_ring *r,volatile uint32_t *mem,uint32_t dwor
 }
 uint32_t amd_navi10_ring_space(const amd_navi10_ring *r){
     uint32_t rptr;
-    if(!r||!r->read_rptr||!r->read_rptr(r->ctx,&rptr)||rptr>=r->dwords)return 0;
+    if(!r||!r->read_rptr||r->read_rptr(r->ctx,&rptr)!=1||rptr>=r->dwords)return 0;
     /* One dword stays free so a full ring is distinguishable from empty. */
     return (rptr-r->wptr-1u)&(r->dwords-1u);
 }
@@ -50,7 +50,7 @@ int amd_navi10_ring_commit(amd_navi10_ring *r){
         r->wptr=(r->wptr+pad)&mask;
     }
     __asm__ volatile("" ::: "memory");
-    if(!r->commit_wptr(r->ctx,r->wptr))return 0;
+    if(r->commit_wptr(r->ctx,r->wptr)!=1)return 0;
     r->committed=r->wptr;
     return 1;
 }

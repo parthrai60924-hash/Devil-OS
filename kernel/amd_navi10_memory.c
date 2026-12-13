@@ -53,6 +53,7 @@ static int load(void *p,uint32_t ctx,uint64_t va,uint64_t off,uint64_t size){
 static int run(void *p,uint32_t ctx,const uint32_t *w,unsigned n){
  amd_navi10_memory *a=p;
  if(ctx!=a->r.context)return 0;
+ if(a->draw_job)return a->draw_job(a->engine,ctx,w,n);
  return a->r.run(a->r.cookie,ctx,w,n);
 }
 static int disjoint(const volatile void *a,uint64_t na,const volatile void *b,uint64_t nb){
@@ -73,7 +74,7 @@ int amd_navi10_memory_bind(amd_navi10_memory *a,struct gpu_native *n,const pci_d
  !disjoint(r->ptes,(uint64_t)r->pages*8,r->shadow,r->shadow_size)||
  !disjoint(r->vram,r->vram_size,r->shadow,r->shadow_size))return 0;
  for(unsigned j=0;j<r->pages;j++)if(r->ptes[j])return 0;
- a->native=n;a->r=*r;
+ a->native=n;a->r=*r;a->engine=0;a->draw_job=0;
  if(!devil_vk_amd_ready(d,n,r->vram_size,&ops,a)){
   /* Never forget a bound engine, even if registry insertion failed. */
   if(!n->ready)*a=(amd_navi10_memory){0};

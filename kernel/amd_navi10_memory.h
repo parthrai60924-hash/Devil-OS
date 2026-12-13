@@ -31,6 +31,8 @@ typedef struct {
 typedef struct {
  struct gpu_native *native;
  amd_navi10_memory_resources r;
+ void *engine;
+ int (*draw_job)(void *,uint32_t,const uint32_t *,unsigned);
 } amd_navi10_memory;
 int amd_navi10_memory_bind(amd_navi10_memory *,struct gpu_native *,const pci_device_t *,const amd_navi10_memory_resources *);
 unsigned amd_navi10_memory_alloc(amd_navi10_memory *,uint64_t,uint64_t);

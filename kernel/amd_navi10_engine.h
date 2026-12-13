@@ -4,6 +4,14 @@
 #include "amd_navi10_memory.h"
 #include "amd_navi10_ring.h"
 #include "amd_navi10_ucode.h"
+/* Trusted owner resolves a job to a synchronized VMID0 state-only IB.
+ * It must configure shaders, triangle-list topology, raster and targets,
+ * validate vertex bounds, and keep all resources pinned until completion
+ * or recovery. Never accept raw IB addresses from application commands. */
+typedef struct {
+ uint64_t state_va;
+ uint32_t state_dwords,vertices,instances;
+} amd_navi10_draw;
 /* Boot-only serialized owner. Claim is independent of PCI enumeration and
  * must not disturb the console, firmware-owned devices or other engines.
  * Resources are pinned and nonoverlapping in CPU and GPU address spaces.
@@ -28,11 +36,15 @@ typedef struct {
  /* Optional PSP path: owner must perform authenticated firmware loading and
   * confirm readiness with CP halted; never fall back to direct on failure. */
  int (*psp_load)(void *);
+ /* Optional native triangle queue. Resolver is side-effect free and
+  * returns 1 only for a validated job. Unrecognized jobs are rejected. */
+ int (*resolve_draw)(void *,uint32_t,const uint32_t *,unsigned,amd_navi10_draw *);
 } amd_navi10_engine_resources;
 enum { AMD_ENGINE_EMPTY, AMD_ENGINE_CLAIMED, AMD_ENGINE_VM, AMD_ENGINE_UCODE,
  AMD_ENGINE_RING, AMD_ENGINE_CP, AMD_ENGINE_FENCED, AMD_ENGINE_READY, AMD_ENGINE_FAULT };
 typedef struct {
  unsigned state;
+ uint32_t sequence;
  amd_navi10_engine_resources resources;
  amd_navi10_ring ring;
  amd_navi10_memory adapter;

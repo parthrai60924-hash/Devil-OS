@@ -32,6 +32,62 @@ static int check(const amd_navi10_engine_resources *r){
  return 1;
 }
 static int fault(amd_navi10_engine *e){e->state=AMD_ENGINE_FAULT;return -1;}
+/* Serialized GPU MM callback. A failed doorbell or missing EOP may leave
+ * work in flight. Keep all pins and invalidate the native registration. */
+static int draw_fault(amd_navi10_engine *e){
+ e->native.ready=0;
+ e->native.mm.faulted=1;
+ return fault(e);
+}
+static int draw_job(void *opaque,uint32_t ctx,const uint32_t *w,unsigned n){
+ amd_navi10_engine *e=opaque;
+ if(!e||e->state!=AMD_ENGINE_READY||!e->native.ready||e->native.mm.faulted||
+    !w||!n)return 0;
+ const amd_navi10_engine_resources *r=&e->resources;
+ amd_navi10_draw d={0};
+ if(ctx!=r->memory.context||!r->resolve_draw||
+    r->resolve_draw(r->cookie,ctx,w,n,&d)!=1)return 0;
+ uint64_t bytes=(uint64_t)d.state_dwords*4;
+ if(!d.vertices||d.vertices%3||!d.instances||
+    d.instances>UINT32_MAX/d.vertices||
+    !d.state_dwords||d.state_dwords>0xfffff||(d.state_va&31u)||
+    !range(d.state_va,bytes)||
+    !separate(d.state_va,bytes,r->ring_va,(uint64_t)r->ring_dwords*4)||
+    !separate(d.state_va,bytes,r->fence_va,4))return 0;
+ amd_navi10_ring *q=&e->ring;
+ if(q->wptr!=q->committed)return 0;
+ uint32_t seq=e->sequence+1u;
+ if(!seq)seq=1;
+ /* GFX10 graphics IB, NUM_INSTANCES, DRAW_INDEX_AUTO, RELEASE_MEM.
+  * Use CACHE_FLUSH_AND_INV_TS_EVENT at end of pipe, GL2 writeback
+  * and GLM writeback/invalidate. WRITE_DATA alone cannot fence a draw. */
+ const uint32_t event=0x14u|(5u<<8)|(3u<<12)|(1u<<21)|(1u<<22)|(3u<<25);
+ uint32_t batch[]={
+  amd_pm4_type3(PM4_IT_INDIRECT_BUFFER,4),(uint32_t)d.state_va,
+  (uint32_t)(d.state_va>>32),d.state_dwords,
+  amd_pm4_type3(0x2f,2),d.instances,
+  amd_pm4_type3(0x2d,3),d.vertices,2,
+  amd_pm4_type3(0x49,8),event,1u<<29,
+  (uint32_t)r->fence_va,(uint32_t)(r->fence_va>>32),seq,0,0
+ };
+ unsigned count=sizeof(batch)/sizeof(batch[0]);
+ unsigned pad=(0u-q->wptr-count)&(q->align-1);
+ if(pad==1)pad+=q->align;
+ if(amd_navi10_ring_space(q)<count+pad)return 0;
+ *r->fence_cpu=0;
+ __sync_synchronize();
+ if(r->sync_fence(r->cookie,0)!=1)return draw_fault(e);
+ if(!amd_navi10_ring_emit(q,batch,count))return 0;
+ e->sequence=seq;
+ __sync_synchronize();
+ if(!amd_navi10_ring_commit(q))return draw_fault(e);
+ for(unsigned i=0;i<50000;i++){
+  if(r->sync_fence(r->cookie,1)!=1)return draw_fault(e);
+  if(*r->fence_cpu==seq){__sync_synchronize();return 1;}
+  r->delay_us(r->cookie,1);
+ }
+ return draw_fault(e);
+}
 int amd_navi10_engine_start(amd_navi10_engine *e,const pci_device_t *d,const amd_navi10_engine_resources *r){
  if(!e||e->state||!d||d->vendor_id!=0x1002||d->device_id!=0x731f||
  d->class_code!=3||!check(r))return 0;
@@ -63,6 +119,7 @@ int amd_navi10_engine_start(amd_navi10_engine *e,const pci_device_t *d,const amd
  if(!done)return fault(e);
  e->state=AMD_ENGINE_FENCED;
  if(!amd_navi10_memory_bind(&e->adapter,&e->native,d,&r->memory))return fault(e);
+ if(r->resolve_draw){e->adapter.engine=e;e->adapter.draw_job=draw_job;}
  e->state=AMD_ENGINE_READY;return 1;
 }
 static amd_navi10_engine_provider provider,fallback;
