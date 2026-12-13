@@ -30,7 +30,8 @@ static int run(void *p,uint32_t ctx,const uint32_t *words,unsigned count){
  if(ctx!=a->context)return 0;
  return a->ops.run(a->cookie,ctx,words,count);
 }
-int intel_gen6_native_bind(struct gpu_native *n,intel_gen6_native *a,intel_gen6_device_ggtt *g,uint16_t id,uint32_t ctx,uint64_t dma,uint64_t size,uint64_t scratch,const intel_gen6_native_ops *ops,void *cookie){
+#include "vulkan_boot.h"
+static int bind_engine(const pci_device_t *d,struct gpu_native *n,intel_gen6_native *a,intel_gen6_device_ggtt *g,uint16_t id,uint32_t ctx,uint64_t dma,uint64_t size,uint64_t scratch,const intel_gen6_native_ops *ops,void *cookie){
  uint32_t pte;
  const uint64_t limit=1ULL<<36;
  static const struct gpu_mm_ops callbacks={map,unmap,save,load,run};
@@ -40,12 +41,22 @@ int intel_gen6_native_bind(struct gpu_native *n,intel_gen6_native *a,intel_gen6_
  !intel_gen6_pte(dma,&pte)||size>limit-dma||!intel_gen6_pte(scratch,&pte)||
  (scratch>=dma&&scratch-dma<size))return 0;
  *a=(intel_gen6_native){g,*ops,cookie,dma,size,scratch,ctx};
- if(!gpu_native_bind(n,0x8086,id,size,&callbacks,a)){*a=(intel_gen6_native){0};return 0;}
+ int ok=d ? devil_vk_intel_ready(d,n,size,&callbacks,a)
+          : gpu_native_bind(n,0x8086,id,size,&callbacks,a);
+ if(!ok){
+  /* Keep the adapter alive if PCI identity changed after binding. */
+  if(!n->ready)*a=(intel_gen6_native){0};
+  return 0;
+ }
  return 1;
 }
 
+int intel_gen6_native_bind(struct gpu_native *n,intel_gen6_native *a,intel_gen6_device_ggtt *g,uint16_t id,uint32_t ctx,uint64_t dma,uint64_t size,uint64_t scratch,const intel_gen6_native_ops *ops,void *cookie){
+ return bind_engine(0,n,a,g,id,ctx,dma,size,scratch,ops,cookie);
+}
+
 /* The boot scanner never maps or starts a live device without its owner. */
-#include "vulkan_boot.h"
+
 static intel_gen6_boot_provider provider;
 static unsigned scanned,activated;
 int intel_gen6_boot_register_provider(intel_gen6_boot_provider p){
@@ -63,8 +74,7 @@ unsigned intel_gen6_boot_activate(void){
     pci_config_read32(d,0)!=((uint32_t)d->device_id<<16|d->vendor_id))continue;
   intel_gen6_boot_resources r={0};
   if(!provider(d,&r))continue;
-  if(!intel_gen6_native_bind(r.native,r.adapter,r.ggtt,d->device_id,r.context,r.dma,r.size,r.scratch,&r.ops,r.cookie))continue;
-  if(devil_vk_register_native(d,r.native))activated++;
+  if(bind_engine(d,r.native,r.adapter,r.ggtt,d->device_id,r.context,r.dma,r.size,r.scratch,&r.ops,r.cookie))activated++;
  }
  return activated;
 }

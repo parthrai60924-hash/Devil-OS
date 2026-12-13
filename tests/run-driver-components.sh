@@ -293,3 +293,7 @@ echo "Navi10 PSP GPCOM firmware transport mock tests passed."
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-gfxhub-test.c kernel/amd_navi10_gfxhub.c -o "$tmp/amd-navi10-gfxhub-test"
 "$tmp/amd-navi10-gfxhub-test"
 echo "Navi10 GFXHUB VMID0 root register tests passed."
+
+clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gpu-boot-test.c kernel/intel_gen6_native.c kernel/intel_gen6_memory.c kernel/vulkan_boot.c kernel/gpu_inventory.c kernel/gpu_native.c kernel/gpu_mm.c -o "$tmp/gpu-boot-test"
+"$tmp/gpu-boot-test"
+echo "Mock Intel boot, AMD Vulkan callback and Gen6 stage packet tests passed."

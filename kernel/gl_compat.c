@@ -62,10 +62,74 @@ static unsigned index_at(const unsigned char *p,unsigned first,unsigned i){
     unsigned char *q=(unsigned char *)&v;
     q[0]=p[(size_t)i*2];q[1]=p[(size_t)i*2+1];return v;
 }
+/* Legacy fragment subset. Fold constant vec4 output into an RGB8 value.
+ * Source is NUL terminated. Parse the entire program before publishing. */
+static int ident(char c){
+    return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';
+}
+static const char *space(const char *s){
+    while(*s==' '||*s=='\t'||*s=='\r'||*s=='\n')s++;
+    return s;
+}
+static int token(const char **src,const char *word){
+    const char *s=space(*src);
+    int keyword=ident(*word);
+    while(*word)if(*word++!=*s++)return 0;
+    if(keyword&&ident(*s))return 0;
+    *src=s;
+    return 1;
+}
+static int component(const char **src,unsigned *out){
+    const char *s=space(*src);
+    unsigned whole=0,digits=0,fraction=0,scale=1;
+    while(*s>='0'&&*s<='9'){
+        if(++digits>6)return 0;
+        whole=10*whole+(unsigned)(*s++-'0');
+    }
+    if(*s!='.')return 0;
+    s++;
+    while(*s>='0'&&*s<='9'){
+        if(scale==1000000)return 0;
+        fraction=10*fraction+(unsigned)(*s++-'0');
+        scale*=10;
+    }
+    if(!digits&&scale==1)return 0;
+    *out=whole?255:(fraction*255+scale/2)/scale;
+    *src=s;
+    return 1;
+}
+int devil_gl_compile_fragment(const char *s,devil_gl_fragment *out){
+    if(!s||!out||!token(&s,"void")||!token(&s,"main")||!token(&s,"("))return 0;
+    (void)token(&s,"void");
+    if(!token(&s,")")||!token(&s,"{")||!token(&s,"gl_FragColor")||!token(&s,"="))return 0;
+    devil_gl_fragment result={0};
+    if(!token(&s,"gl_Color")){
+        unsigned v[4];
+        if(!token(&s,"vec4")||!token(&s,"(")||!component(&s,v))return 0;
+        if(token(&s,")"))v[2]=v[1]=v[0];
+        else{
+            for(unsigned i=1;i<4;i++)if(!token(&s,",")||!component(&s,v+i))return 0;
+            if(!token(&s,")"))return 0;
+        }
+        result.constant=1;
+        result.rgb=(v[0]<<16)|(v[1]<<8)|v[2];
+    }
+    if(!token(&s,";")||!token(&s,"}")||*space(s))return 0;
+    *out=result;
+    return 1;
+}
+void devil_gl_use_fragment(const devil_gl_fragment *f){
+    if(current)current->fragment=f?*f:(devil_gl_fragment){0};
+}
+static uint32_t shade(void *ctx,uint32_t rgb,uint32_t tex){
+    (void)tex;
+    devil_gl_fragment f=((devil_gl_context *)ctx)->fragment;
+    return f.constant?f.rgb:rgb;
+}
 static void plot(soft3d_target *t,int x,int y,unsigned z,uint32_t rgb){
     if(x<0||y<0||(unsigned)x>=t->width||(unsigned)y>=t->height)return;
     size_t k=(size_t)y*t->width+(unsigned)x;
-    if(z<t->depth[k]){t->depth[k]=z;t->color[k]=rgb&0xffffffu;}
+    if(z<t->depth[k]){t->depth[k]=z;t->color[k]=shade(current,rgb,0)&0xffffffu;}
 }
 static int abs_i(int x){return x<0?-x:x;}
 static void line(soft3d_target *t,const soft3d_vertex *a,const soft3d_vertex *b){
@@ -108,11 +172,12 @@ static void draw(unsigned mode,unsigned first,unsigned n,const unsigned char *p)
         }
         return;
     }
+    soft3d_pipeline pipeline={.fragment=shade,.uniforms=current};
     for(unsigned i=0;i+2<n;i+=mode==GL_TRIANGLES?3:1){
         unsigned a=mode==GL_TRIANGLE_FAN?0:i,b=i+1,c=i+2;
         if(mode==GL_TRIANGLE_STRIP&&(i&1)){unsigned t=a;a=b;b=t;}
         uint16_t tri[3]={(uint16_t)index_at(p,first,a),(uint16_t)index_at(p,first,b),(uint16_t)index_at(p,first,c)};
-        if(!soft3d_draw(current->target,0,current->vertices,current->vertex_count,tri,3)){error(GL_INVALID_OPERATION);return;}
+        if(!soft3d_draw(current->target,&pipeline,current->vertices,current->vertex_count,tri,3)){error(GL_INVALID_OPERATION);return;}
     }
 }
 void glDrawArrays(unsigned mode,int first,int count){
