@@ -40,5 +40,20 @@ int main(void){
  assert(devil_gl_compile_fragment("void main(){gl_FragColor=gl_Color;}",&f));
  devil_gl_use_fragment(&f);
  glClear(GL_DEPTH_BUFFER_BIT);glDrawArrays(GL_POINTS,0,1);assert(pc[0]==0xff0000);
+ assert(devil_gl_compile_fragment("void main(){/* tint */ gl_FragColor=vec4(gl_Color.bgr * .5 + vec3(.25,0.,0.),1.);}",&f));
+ assert(!f.constant);
+ assert(!devil_gl_compile_fragment("void main(){gl_FragColor=gl_Color.rgbaq;}",&f));
+ assert(!devil_gl_compile_fragment("void main(){gl_FragColor=vec2(.5)+vec3(.5);}",&f));
+ assert(!devil_gl_compile_fragment("void main(){gl_FragColor=gl_Color;}/*",&f));
+ devil_gl_use_fragment(&f);
+ for(unsigned mode=0;mode<=4;mode+=2){
+  glClear(GL_DEPTH_BUFFER_BIT);
+  glDrawArrays(mode,0,3);
+  assert(pc[0]==(mode==GL_TRIANGLES?0x4f0070u:0x400080u) && !glGetError());
+ }
+ assert(devil_gl_compile_fragment("void main(){gl_FragColor=vec4(1.-.25*2.,(.5+.5)/2.,-.5,1.);}",&f));
+ assert(f.constant && f.rgb==0x808000);
+ assert(!devil_gl_compile_fragment("void main(){gl_FragColor=vec4(------------------------------.5);}",&f));
+ assert(f.constant && f.rgb==0x808000);
  glFlush();glFinish();assert(devil_gl_make_current(0));assert(!glGetString(GL_VENDOR));return 0;
 }

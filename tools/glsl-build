@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Compile and link one graphics pipeline or a single stage. Publish only
+# validated binaries, in a new directory, preserving previous builds.
+set -euo pipefail
+if (( $# < 3 )); then
+    echo "usage: $0 opengl|vulkan NEW_DIRECTORY shader.vert [shader.frag ...]" >&2
+    exit 2
+fi
+case $1 in
+    opengl) flag=-G; env=opengl4.5 ;;
+    vulkan) flag=-V; env=vulkan1.0 ;;
+    *) echo "unknown shader target: $1" >&2; exit 2 ;;
+esac
+dest=$2
+shift 2
+[[ -n $dest && ! -e $dest && ! -L $dest ]] || { echo "choose a new output directory" >&2; exit 2; }
+for tool in glslangValidator spirv-val; do
+    command -v "$tool" >/dev/null || { echo "install glslang-tools and spirv-tools" >&2; exit 1; }
+done
+tmp=$(mktemp -d -- "$dest.tmp.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+sources=()
+for src in "$@"; do
+    [[ -f $src ]] || { echo "missing shader: $src" >&2; exit 2; }
+    stage=${src##*.}
+    case $stage in
+        vert|tesc|tese|geom|frag|comp) ;;
+        *) echo "unsupported stage: $stage" >&2; exit 2 ;;
+    esac
+    [[ ! -e $tmp/$stage.spv ]] || { echo "duplicate stage: $stage" >&2; exit 2; }
+    path=$(realpath -- "$src")
+    sources+=("$path")
+    glslangValidator "$flag" -S "$stage" -o "$tmp/$stage.spv" "$path"
+    spirv-val --target-env "$env" "$tmp/$stage.spv"
+done
+if (( $# > 1 )); then
+    [[ ! -e $tmp/comp.spv ]] || { echo "compute must be compiled separately" >&2; exit 2; }
+    # Link separately to check interfaces. Keep individual stage modules.
+    (cd "$tmp" && glslangValidator "$flag" -l -o link.tmp "${sources[@]}")
+    rm -f -- "$tmp/link.tmp"
+fi
+mv -T -- "$tmp" "$dest"
+trap - EXIT

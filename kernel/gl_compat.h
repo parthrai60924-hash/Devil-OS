@@ -6,9 +6,16 @@
 #define GL_INVALID_ENUM 0x0500u
 #define GL_INVALID_VALUE 0x0501u
 #define GL_INVALID_OPERATION 0x0502u
-/* Legacy GLSL subset: gl_FragColor = gl_Color or literal vec4.
- * RGB8 target ignores alpha. NULL restores interpolated color. */
-typedef struct { unsigned constant; uint32_t rgb; } devil_gl_fragment;
+/* Software RGB8 expression compiler. NULL restores interpolated color. */
+#define DEVIL_GL_OPS 96
+typedef struct { char kind; unsigned char a,b; float literal; } devil_gl_op;
+typedef struct {
+    unsigned constant;
+    uint32_t rgb;
+    unsigned count;
+    unsigned char output[3];
+    devil_gl_op ops[DEVIL_GL_OPS];
+} devil_gl_fragment;
 int devil_gl_compile_fragment(const char *,devil_gl_fragment *);
 void devil_gl_use_fragment(const devil_gl_fragment *);
 typedef struct { soft3d_target *target; uint32_t clear_rgb,error; const soft3d_vertex *vertices; size_t vertex_count; devil_gl_fragment fragment; } devil_gl_context;

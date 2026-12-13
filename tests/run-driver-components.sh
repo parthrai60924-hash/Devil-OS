@@ -230,6 +230,18 @@ clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel t
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/gl-compat-test.c kernel/gl_compat.c kernel/soft3d.c -o "$tmp/gl-compat-test"
 "$tmp/gl-compat-test"
 echo "gl-compat GPU component test passed."
+# Use distro-signed packages from the runner's configured Ubuntu repositories.
+# Extract locally so this test never needs privileged installation.
+if [[ ${GITHUB_ACTIONS:-} == true ]] && { ! command -v glslangValidator || ! command -v spirv-val; }; then
+    (
+        cd "$tmp"
+        apt-get download glslang-tools spirv-tools
+        for pkg in ./*.deb; do dpkg-deb -x "$pkg" shader-tools; done
+    )
+    export PATH="$tmp/shader-tools/usr/bin:$PATH"
+    export LD_LIBRARY_PATH="$tmp/shader-tools/usr/lib/$(gcc -dumpmachine):${LD_LIBRARY_PATH:-}"
+fi
+tests/glsl-build-test.sh
 
 clang -O2 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel tests/amd-navi10-test.c kernel/amd_navi10.c -o "$tmp/amd-navi10-test"
 "$tmp/amd-navi10-test"
