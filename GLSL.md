@@ -12,9 +12,29 @@ stage produces a validated module such as vert.spv. Graphics stages are
 also linked to check interfaces. Supported extensions are vert, tesc, tese,
 geom, frag and standalone comp. Run tests/glsl-build-test.sh for examples.
 
-These binaries require a SPIR-V consumer. The recovery kernel has no SPIR-V
-loader or native shader translation path. Host compilation does not enable
-GPU execution on boot.
+## Kernel fragment profile
+
+The soft3d kernel object imports validated SPIR-V 1.0 modules through
+devil_spv_import. It lowers a single straight-line fragment main with a
+location-zero float32 vec4 output into literal and input-channel selections.
+It supports finite constant composites and location-zero vec4 loads and
+shuffles. Use spirv-val before embedding modules. This bounded importer is
+not a general validator or an interface for untrusted binaries. Programs
+are limited to 4096 words and an ID bound of 128. Unsupported operations
+fail without publishing a partial program.
+
+Use devil_spv_shade as the soft3d fragment callback with the imported
+program as uniforms. Input RGB is interpolated with opaque alpha. The
+software demo draws an embedded BGRA swizzle, checks a pixel and restores
+the reference frame. There is no automatic filesystem shader loader.
+
+For a constant fragment, devil_spv_gfx1010 emits a Navi10 pixel program
+with four literal VGPR loads, a 32_ABGR MRT0 export and termination.
+The hardware owner must pin and upload code, supply appropriate wave,
+register and color state, and construct the pipeline. The function does
+not submit a draw. CI checks the emitted instructions via LLVM. Hardware
+execution, other GPUs, vertex translation and general SPIR-V operations
+are outside this profile.
 
 ## Software renderer
 

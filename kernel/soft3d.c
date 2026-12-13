@@ -1,4 +1,6 @@
 #include "soft3d.h"
+#include "spirv.inc"
+#include "spirv_demo.inc"
 #define LIMIT 2048
 #define COORD 8192
 static int valid(const soft3d_target *t){
@@ -70,5 +72,12 @@ int soft3d_demo(uint32_t *rgb,uint32_t *depth,size_t cap){
     static const soft3d_vertex v[]={{4,4,1000,0,0,0xffffff},{60,8,1000,65535,0,0xffffff},{8,60,1000,0,65535,0xffffff},
         {16,16,100,0,0,0xff0000},{48,16,100,0,0,0x00ff00},{16,48,100,0,0,0x0000ff}};
     static const uint16_t idx[]={0,1,2,3,4,5};
+    devil_spv_fragment shader;
+    if(!devil_spv_import(sp_demo,sizeof(sp_demo)/sizeof(*sp_demo),&shader))return 0;
+    soft3d_pipeline pipeline={.fragment=devil_spv_shade,.uniforms=&shader};
+    /* Exercise the shader before rendering the original reference frame. */
+    if(!soft3d_clear(&t,0)||!soft3d_draw(&t,&pipeline,v,6,idx+3,3))return 0;
+    uint32_t pixel=rgb[20*64+20];
+    if((pixel&255)<=((pixel>>16)&255))return 0;
     return soft3d_clear(&t,0x101820)&&soft3d_draw(&t,0,v,6,idx,6)&&depth[20*64+20]==100&&rgb[0]==0x101820;
 }
