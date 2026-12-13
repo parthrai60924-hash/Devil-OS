@@ -230,3 +230,67 @@ int intel_gen6_stages_activate(intel_gen6_ring *r,
  if(m!=46)return 0;
  return intel_gen6_render_execute(r,words,(unsigned)(n+m),fence,fence_address,owner,awake,limit);
 }
+
+static int kernel_span(const intel_gen6_kernel_info *k,uint32_t limit){
+ return !(k->offset&63u)&&k->bytes&&!(k->bytes&15u)&&
+        k->offset<limit&&k->bytes<=limit-k->offset&&k->first_grf<16;
+}
+
+int intel_gen6_shader_encode(const intel_gen6_pipeline_bases *b,
+ const intel_gen6_shader_info *s,uint32_t *out,unsigned capacity){
+ uint32_t words[INTEL_GEN6_STATE_WORDS];
+ if(!out||!s||capacity<INTEL_GEN6_STATE_WORDS||
+    intel_gen6_pipeline_encode(b,words,11)!=11)return 0;
+ uint32_t size=b->instruction_end-b->instruction;
+ if(!kernel_span(&s->vs,size)||!kernel_span(&s->ps,size)||
+    (s->vs.offset<s->ps.offset+s->ps.bytes&&s->ps.offset<s->vs.offset+s->vs.bytes)||
+    !s->input_slots||s->input_slots>16||s->varyings>16||
+    !s->vs_threads||s->vs_threads>60||!s->ps_threads||s->ps_threads>80||
+    !s->surface_bytes||s->surface_bytes-1>UINT32_MAX-b->surface||
+    (s->ps_table&31u)||s->ps_table>0xffe0u||
+    s->ps_table>=s->surface_bytes||s->surface_bytes-s->ps_table<32)return 0;
+
+ /* URB storage must fit both incoming attributes and the outgoing VUE.
+  * Entries are sized in 128-byte rows and allocated in groups of four. */
+ unsigned slots=s->varyings+2;
+ if(slots<s->input_slots)slots=s->input_slots;
+ unsigned rows=(slots+7)/8;
+ unsigned entries=s->urb_bytes/(128*rows);
+ if(entries>s->max_entries)entries=s->max_entries;
+ if(entries>256)entries=256;
+ entries&=~3u;
+ if(entries<24)return 0;
+ words[11]=0x78050001u; /* 3DSTATE_URB */
+ words[12]=((rows-1)<<16)|entries;
+ words[13]=0; /* GS disabled */
+ words[14]=0x78011302u; /* modify VS, GS and PS binding table pointers */
+ words[15]=words[16]=0;
+ words[17]=s->ps_table;
+
+ intel_gen6_stage_payloads p={0};
+ p.vs[0]=s->vs.offset;
+ p.vs[3]=(s->vs.first_grf<<20)|(((s->input_slots+1)/2)<<11);
+ p.vs[4]=((s->vs_threads-1)<<25)|1u;
+ p.gs[3]=1; /* disabled GS dispatch start GRF */
+ for(unsigned i=0;i<3;i++)p.clip[i]=s->clip[i];
+ /* Skip the VUE header and position. SF reads 32-byte pairs. */
+ p.sf[0]=(s->varyings<<22)|(((s->varyings+1)/2)<<11)|(1u<<4);
+ for(unsigned i=0;i<6;i++)p.sf[i+1]=s->sf_raster[i];
+ p.wm[0]=s->ps.offset;
+ p.wm[1]=1u<<18; /* one render target */
+ p.wm[3]=s->ps.first_grf<<16;
+ p.wm[4]=((s->ps_threads-1)<<25)|(1u<<19)|1u;
+ p.wm[5]=(s->varyings<<20)|(s->varyings?1u<<10:0u)|1u;
+ if(intel_gen6_stages_encode(&p,words+18,46)!=46)return 0;
+ for(unsigned i=0;i<INTEL_GEN6_STATE_WORDS;i++)out[i]=words[i];
+ return INTEL_GEN6_STATE_WORDS;
+}
+
+int intel_gen6_shader_activate(intel_gen6_ring *r,
+ const intel_gen6_pipeline_bases *b,const intel_gen6_shader_info *s,
+ volatile uint32_t *page,uint32_t address,int owner,int awake,unsigned limit){
+ uint32_t words[INTEL_GEN6_STATE_WORDS];
+ int n=intel_gen6_shader_encode(b,s,words,INTEL_GEN6_STATE_WORDS);
+ if(!n)return 0;
+ return intel_gen6_render_execute(r,words,(unsigned)n,page,address,owner,awake,limit);
+}

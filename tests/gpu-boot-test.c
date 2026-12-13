@@ -28,7 +28,43 @@ static int provide(const pci_device_t *d,intel_gen6_boot_resources *r){
  *r=(intel_gen6_boot_resources){&intel,&adapter,&g,1,0x100000,65536,0x200000,{copy,copy,run},0};
  return 1;
 }
+static void shader_test(void){
+ intel_gen6_pipeline_bases b={0x1000,0x3000,0x5000,0x7000,0x9000,
+                               0x2000,0x6000,0x8000,0xa000};
+ intel_gen6_shader_info s={
+  .vs={0,128,1},.ps={128,256,2},.input_slots=3,.varyings=2,
+  .urb_bytes=32768,.max_entries=127,.vs_threads=24,.ps_threads=40,
+  .surface_bytes=4096,.ps_table=64,.clip={1,2,3},.sf_raster={4,5,6,7,8,9}
+ };
+ uint32_t w[65]={0};
+ w[64]=0xdeadbeef;
+ assert(intel_gen6_shader_encode(&b,&s,w,64)==64 && w[64]==0xdeadbeef);
+ assert(w[11]==0x78050001 && w[12]==124 && !w[13]);
+ assert(w[14]==0x78011302 && !w[15] && !w[16] && w[17]==64);
+ assert(w[18]==0x78100004 && !w[19] && w[22]==0x101000 && w[23]==0x2e000001);
+ assert(w[24]==0x78110005 && !w[30] && w[32]==1 && w[34]==3);
+ assert(w[35]==0x78130012 && w[36]==0x800810 && w[37]==4 && w[42]==9);
+ assert(w[55]==0x78140007 && w[56]==128 && w[57]==0x40000);
+ assert(w[59]==0x20000 && w[60]==0x4e080001 && w[61]==0x200401 && !w[63]);
+ s.varyings=15;
+ assert(intel_gen6_shader_encode(&b,&s,w,64)==64 && w[12]==0x20054);
+ s.input_slots=16;s.varyings=0;
+ assert(intel_gen6_shader_encode(&b,&s,w,64)==64 && w[12]==0x1007c && w[61]==1);
+ for(unsigned i=0;i<64;i++)w[i]=0xa55a;
+ assert(!intel_gen6_shader_encode(&b,&s,w,63));
+#define INVALID(field,value) do { intel_gen6_shader_info bad=s; bad.field=value; \
+ assert(!intel_gen6_shader_encode(&b,&bad,w,64)); } while(0)
+ INVALID(ps.offset,64); INVALID(vs.offset,1); INVALID(ps.bytes,0xffffffffu);
+ INVALID(vs.first_grf,16); INVALID(ps_table,33); INVALID(ps_table,4096);
+ INVALID(surface_bytes,0xffffffffu); INVALID(urb_bytes,6143); INVALID(max_entries,23);
+ INVALID(ps_threads,0); INVALID(vs_threads,61); INVALID(varyings,17);
+#undef INVALID
+ b.instruction_end=b.instruction;
+ assert(!intel_gen6_shader_encode(&b,&s,w,64));
+ for(unsigned i=0;i<64;i++)assert(w[i]==0xa55a);
+}
 int main(void){
+ shader_test();
  struct gpu_mm_ops ops={copy,unmap,copy,copy,run};
  assert(intel_gen6_boot_register_provider(provide));
  assert(intel_gen6_boot_activate()==1 && intel.ready && devil_vk_boot_connected()==1);

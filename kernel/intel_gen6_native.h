@@ -103,4 +103,31 @@ int intel_gen6_stages_encode(const intel_gen6_stage_payloads *,uint32_t *,unsign
 int intel_gen6_stages_activate(intel_gen6_ring *,
  const intel_gen6_pipeline_bases *,const intel_gen6_stage_payloads *,
  volatile uint32_t *,uint32_t,int,int,unsigned);
+
+/* Sandy Bridge, one SIMD8 pixel kernel, no GS, scratch, push constants,
+ * samplers, depth writes or discard. VUE = header, position, then tightly
+ * packed perspective pixel varyings. One PS render target at binding 0.
+ * Supply padded EU binary spans relative to instruction base and a populated
+ * PS table relative to surface base. Owner validates binaries, surface
+ * descriptors, raster state, actual hardware limits and pinned allocations.
+ * Clear stale constants and perform required transition flushes beforehand. */
+typedef struct {
+ uint32_t offset,bytes,first_grf;
+} intel_gen6_kernel_info;
+typedef struct {
+ intel_gen6_kernel_info vs,ps;
+ uint32_t input_slots,varyings; /* 16-byte slots */
+ uint32_t urb_bytes,max_entries,vs_threads,ps_threads;
+ uint32_t surface_bytes,ps_table;
+ uint32_t clip[3],sf_raster[6]; /* CLIP DW1-3, SF DW2-7 */
+} intel_gen6_shader_info;
+enum { INTEL_GEN6_STATE_WORDS=64 };
+/* Returns 64 or 0. On rejection the destination is unchanged. */
+int intel_gen6_shader_encode(const intel_gen6_pipeline_bases *,
+ const intel_gen6_shader_info *,uint32_t *,unsigned);
+/* Same ownership and completion contract as stages_activate. State only,
+ * no primitive submission. Never invoked merely by discovering a device. */
+int intel_gen6_shader_activate(intel_gen6_ring *,
+ const intel_gen6_pipeline_bases *,const intel_gen6_shader_info *,
+ volatile uint32_t *,uint32_t,int,int,unsigned);
 #endif
